@@ -97,6 +97,7 @@ class DesktopConversationBridge(QObject):
         self._active_port = None
 
     def start(self):
+        self.mailbox.recover_interrupted_api()
         self._active_mode = self._mode()
         if self._active_mode == "gemini_mcp":
             self._start_mcp_stack()
@@ -156,7 +157,7 @@ class DesktopConversationBridge(QObject):
                 return False
             self._api_busy = True
         try:
-            req_id = self.mailbox.enqueue(text, image=image)
+            req_id = self.mailbox.enqueue(text, image=image, backend="api")
         except (OSError, ValueError, sqlite3.Error):
             with self._api_lock:
                 self._api_busy = False
@@ -170,22 +171,22 @@ class DesktopConversationBridge(QObject):
                 logging.exception("Hakimi API request failed")
                 reply = f"[委屈][形态:card]API 请求翻车啦喵：{exc}"
             try:
-                # Apply mood delta if model emitted [心情:...]
-                parsed = parse_reply_directives(reply)
-                if abs(parsed.mood_delta) >= 1e-4:
-                    self.mood_delta_requested.emit(float(parsed.mood_delta))
+                delivery = self.mailbox.deliver_direct(req_id, reply)
+                if delivery["status"] == "delivered":
+                    mood_delta = parse_reply_directives(reply)["mood_delta"]
+                    if abs(mood_delta) >= 1e-4:
+                        self.mood_delta_requested.emit(float(mood_delta))
             except Exception:
-                pass
-            try:
-                self.mailbox.deliver_direct(req_id, reply)
-            except Exception:
-                logging.exception("Could not persist API reply")
+                logging.exception("Could not finish API reply")
             finally:
                 with self._api_lock:
                     self._api_busy = False
 
         threading.Thread(target=worker, name="hakimi-api-chat", daemon=True).start()
         return True
+
+    def pending_message(self):
+        return self.mailbox.pending(self._mode())
 
     def poll(self):
         try:
@@ -198,7 +199,7 @@ class DesktopConversationBridge(QObject):
             else:
                 ok, _detail = self.llm.is_configured()
                 self.ready = ok
-            self.pending = self.mailbox.pending()
+            self.pending = self.pending_message()
             rows = self.mailbox.history()
             if rows != self.snapshot:
                 self.snapshot = rows

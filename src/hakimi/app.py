@@ -169,7 +169,7 @@ class Application:
             dropped=(self.bridge.mailbox.drop_pending_auto(15.0) if manual
                      else self.bridge.mailbox.expire_stale_auto(90.0))
             if dropped:
-                self.bridge.pending=self.bridge.mailbox.pending()
+                self.bridge.pending=self.bridge.pending_message()
                 if host.command and host.command.get('kind')=='wake' and host.command.get('request')!=self.bridge.pending:
                     host.command=None
                     host.dispatched=None
@@ -217,7 +217,7 @@ class Application:
         if not prompt_text.startswith('【自动读屏】'):
             prompt_text='【自动读屏】'+prompt_text
         if self.bridge.send(prompt_text,image=image):
-            self.bridge.pending=self.bridge.mailbox.pending()
+            self.bridge.pending=self.bridge.pending_message()
             logging.info('Auto screen read queued (manual=%s, bytes=%d, interval=%ds)',
                          manual,len(image),int(self.config['auto_screen_interval']))
         elif manual:

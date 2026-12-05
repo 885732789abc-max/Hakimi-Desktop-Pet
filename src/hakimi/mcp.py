@@ -232,12 +232,12 @@ def respond(request, mailbox, *, on_skin_change=None, on_mood_delta=None, get_sk
                 )
                 value = mailbox.reply(args.get("session_code"), args.get("message_id"), formatted_reply)
                 value["bubble"] = bubble_meta
-                if args.get("persist_skin") is True and callable(on_skin_change):
+                if value["status"] == "delivered" and args.get("persist_skin") is True and callable(on_skin_change):
                     target_skin = normalize_skin(args.get("bubble_skin"))
                     if target_skin:
                         on_skin_change(target_skin)
                         value["persisted_skin"] = target_skin
-                if callable(on_mood_delta) and abs(bubble_meta.get("mood_delta", 0.0)) >= 1e-4:
+                if value["status"] == "delivered" and callable(on_mood_delta) and abs(bubble_meta.get("mood_delta", 0.0)) >= 1e-4:
                     on_mood_delta(float(bubble_meta["mood_delta"]))
             elif name == "query_game_memes":
                 value = query_game_memes(args.get("game"), args.get("scene"))

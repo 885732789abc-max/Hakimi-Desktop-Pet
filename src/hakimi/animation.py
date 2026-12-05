@@ -81,6 +81,7 @@ class AnimationPlayer:
         self.phase = 'enter' if self.action.enter else 'loop'
         self.phase_started = self.started
         self.previous = None
+        self.previous_name = None
         self.transition = 0.18
         self.pending = None
         self.until = 0
@@ -108,7 +109,8 @@ class AnimationPlayer:
         if not force and self.until > now and incoming.priority > self.action.priority:
             self.resume.append((self.action.name, self.until-now))
             self.resume = self.resume[-4:]
-        self.previous = self.frame(now)
+        self.previous_name = self.frame_name(now)
+        self.previous = self.pack.load(self.previous_name) if self.previous_name else None
         self.action = incoming
         self.started = self.phase_started = now
         self.phase = 'enter' if incoming.enter else 'loop'
@@ -121,14 +123,18 @@ class AnimationPlayer:
         self.base = name
         if not self.until and self.phase != 'exit' and self.action.name != name:self.play(name,0,force=True)
 
-    def frame(self, now=None):
-        now = now or time.monotonic()
+    def frame_name(self, now=None):
+        now = time.monotonic() if now is None else now
         frames = getattr(self.action, self.phase) or self.action.loop
         if not frames:
             frames = self.pack.actions['idle'].loop
-        if not frames:return QPixmap()
-        index = int((now-self.phase_started)*self.action.fps)
-        return self.pack.load(frames[index % len(frames)] if self.phase == 'loop' else frames[min(index,len(frames)-1)])
+        if not frames:return None
+        index = max(0, int((now-self.phase_started)*self.action.fps))
+        return frames[index % len(frames)] if self.phase == 'loop' else frames[min(index,len(frames)-1)]
+
+    def frame(self, now=None):
+        name = self.frame_name(now)
+        return self.pack.load(name) if name else QPixmap()
 
     def tick(self, now):
         frames = getattr(self.action, self.phase)
@@ -151,7 +157,7 @@ class AnimationPlayer:
                 self.resume = remaining
 
     def blend(self, now):
-        alpha = min(1, (now-self.started)/self.transition)
+        alpha = max(0, min(1, (now-self.started)/self.transition))
         if alpha >= 1:self.previous = None
         return alpha
 

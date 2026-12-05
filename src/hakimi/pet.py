@@ -278,6 +278,33 @@ class PetEmotionFX:
 NEIGHBOR_GAP=6
 ART_FIT=.92
 
+def damped_spring(value, velocity, target, stiffness, damping, dt):
+    """Exact underdamped step, including after a slow paint or a suspended timer."""
+    if dt <= 0 or (value == target and not velocity):
+        return value, velocity
+    half = damping * .5
+    omega = math.sqrt(stiffness - half * half)
+    offset = value - target
+    phase = omega * dt
+    decay, c, sn = math.exp(-half * dt), math.cos(phase), math.sin(phase)
+    return (target + decay * (offset*c + (velocity + half*offset)*sn/omega),
+            decay * (velocity*c - (half*velocity + stiffness*offset)*sn/omega))
+
+
+def sleepcap_anchor(pack, frame_name):
+    # Unit coordinates: where the middle of the brim touches this pose's crown,
+    # and the width of the whole accessory PNG relative to the source sprite.
+    fallback = (.515, .265, .69)
+    anchors = pack.manifest.get('sleepcap_anchors', {})
+    if not isinstance(anchors, dict):
+        return fallback
+    data = anchors.get(frame_name, anchors.get('default', fallback))
+    if (not isinstance(data, (list, tuple)) or len(data) != 3 or
+            not all(isinstance(n, (float, int)) and math.isfinite(n) for n in data)):
+        return fallback
+    x, y, width = data
+    return (x, y, width) if 0 <= x <= 1 and 0 <= y <= 1 and 0 < width <= 2 else fallback
+
 
 def dock_position(area,size,neighbor=None):
     x=max(area.left(),area.right()+1-size.width())
@@ -628,14 +655,13 @@ class Pet(QWidget):
         now=time.monotonic()
         frame=self.player.frame(now)
         if frame.isNull():return
-        self.player.previous=None
         painter=QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.draw_ambient_aura(painter,now)
         self.draw_contact_shadow(painter)
         painter.save()
         self.sprite_transform(painter,now)
-        self.draw_sprite(painter,frame)
+        self.draw_sprite(painter,frame,now)
         painter.restore()
         fx_on=bool(self.config['emotion_effects']) and not bool(self.config['reduced_motion'])
         self.fx.paint(painter,now,self.player.action.name,self.width(),self._base_size.height(),fx_on)
@@ -649,10 +675,14 @@ class Pet(QWidget):
         if key in cache:
             cache.move_to_end(key)
             return cache[key]
+        limit=(1 if self.memory_pressure else 3)*1024*1024
+        # Too large to retain? Draw the source with Qt's smooth painter rather
+        # than allocating and throwing away an oversized resize on every tick.
+        if pw*ph*4>limit or (pw>=frame.width() and ph>=frame.height()):
+            return frame
         scaled=frame.scaled(pw,ph,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation)
         scaled.setDevicePixelRatio(ratio*1.5)
         cost=scaled.width()*scaled.height()*4
-        limit=(1 if self.memory_pressure else 3)*1024*1024
         while cache and self._scaled_cache_bytes+cost>limit:
             _,old=cache.popitem(last=False)
             self._scaled_cache_bytes-=old.width()*old.height()*4
@@ -661,37 +691,63 @@ class Pet(QWidget):
             self._scaled_cache_bytes+=cost
         return scaled
 
-    def draw_sprite(self,painter,frame):
-        if self._ball_pad:
-            # 弹跳态保持与拎起态一致的全身比例（cat-drag），绕中心翻滚不缩水
-            base_fit=min(self._base_size.width()*ART_FIT/frame.width(),self._base_size.height()/frame.height())
-            tall_h=round(self._base_size.width()*1.52)
-            fit=min(base_fit*1.68,(tall_h-12)/max(1,frame.height()))
-            width,height=frame.width()*fit,frame.height()*fit
-            sharp=self._sharp_frame(frame,width,height)
-            painter.drawPixmap(QRectF(-width/2,-height/2,width,height),sharp,QRectF(sharp.rect()))
-            return
-        if self._drag_tall and self.player.action.name=='drag':
-            # 拎起态按原图猫头 1:1 比例放大（原 cat-drag 含垂落全身导致头偏小），顶部锚定防裁切
-            base_fit=min(self._base_size.width()*ART_FIT/frame.width(),self._base_size.height()/frame.height())
-            fit=min(base_fit*1.68,(self.height()-12)/max(1,frame.height()))
-            width,height=frame.width()*fit,frame.height()*fit
-            sharp=self._sharp_frame(frame,width,height)
-            y_top=-self.height()+8
-            painter.drawPixmap(QRectF(-width/2,y_top,width,height),sharp,QRectF(sharp.rect()))
-            return
-        fit=min(self.width()*ART_FIT/frame.width(),self.height()/frame.height())
-        width,height=frame.width()*fit,frame.height()*fit
-        sharp=self._sharp_frame(frame,width,height)
-        painter.drawPixmap(QRectF(-width/2,-height,width,height),sharp,QRectF(sharp.rect()))
+    def draw_sprite(self,painter,frame,now):
+        frame_name=self.player.frame_name(now)
         acc_name=self._active_accessory()
-        if acc_name:
-            acc=self._load_accessory(acc_name)
-            if acc is not None:
-                aw=width*0.44
-                ah=aw*(acc.height()/max(1,acc.width()))
-                sharp_acc=self._sharp_frame(acc,aw,ah)
-                painter.drawPixmap(QRectF(-aw*0.52,-height*1.02,aw,ah),sharp_acc,QRectF(sharp_acc.rect()))
+        acc=self._load_accessory(acc_name) if acc_name else None
+        anchor_x,anchor_y,acc_width=sleepcap_anchor(self.pack,frame_name)
+        fw,fh=frame.width(),frame.height()
+        # acc-sleepcap has a large transparent border. Register its actual
+        # white brim (44%, 71%), not its transparent top-left corner.
+        acc_aspect=acc.height()/acc.width() if acc else 1
+        headroom=(max(0, (.71-.27)*acc_width*fw*acc_aspect/fh-anchor_y+.025)
+                  if acc else 0)
+        if self._ball_pad or (self._drag_tall and self.player.action.name=='drag'):
+            base_fit=min(self._base_size.width()*ART_FIT/fw,self._base_size.height()/fh)
+            tall_h=round(self._base_size.width()*1.52) if self._ball_pad else self.height()
+            fit=min(base_fit*1.68,(tall_h-12)/(fh*(1+headroom)))
+            width,height=fw*fit,fh*fit
+            top=(-height*(1-headroom)/2 if self._ball_pad
+                 else -self.height()+8+height*headroom)
+        else:
+            fit=min(self.width()*ART_FIT/fw,self.height()/(fh*(1+headroom)))
+            width,height=fw*fit,fh*fit
+            top=-height
+        target=QRectF(-width*.5,top,width,height)
+        previous=self.player.previous
+        mix=self.player.blend(now) if previous is not None else 1
+        compatible=(previous is not None and mix<1 and not self.config['reduced_motion']
+                    and not self._ball_pad and not self._drag_tall
+                    and previous.cacheKey()!=frame.cacheKey()
+                    and sleepcap_anchor(self.pack,self.player.previous_name)==(anchor_x,anchor_y,acc_width))
+        if compatible:
+            # Blend premultiplied RGBA on an isolated layer: two source-over
+            # passes would dim opaque fur and flash the desktop at the midpoint.
+            dpr=max(1.,self.devicePixelRatioF())
+            bw,bh=max(1,round(width*dpr)),max(1,round(height*dpr))
+            layer=QImage(bw,bh,QImage.Format.Format_ARGB32_Premultiplied)
+            layer.fill(Qt.GlobalColor.transparent)
+            overlay=QImage(layer.size(),layer.format())
+            overlay.fill(Qt.GlobalColor.transparent)
+            for image,sprite,opacity in ((layer,previous,1-mix),(overlay,frame,mix)):
+                with QPainter(image) as part:
+                    part.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+                    part.setOpacity(opacity)
+                    part.drawPixmap(QRectF(0,0,bw,bh),sprite,QRectF(sprite.rect()))
+            with QPainter(layer) as blend:
+                blend.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+                blend.drawImage(0,0,overlay)
+            painter.drawImage(target,layer,QRectF(layer.rect()))
+        else:
+            self.player.previous=None
+            sharp=self._sharp_frame(frame,width,height)
+            painter.drawPixmap(target,sharp,QRectF(sharp.rect()))
+        if acc:
+            aw=acc_width*width
+            ah=aw*acc_aspect
+            sharp_acc=self._sharp_frame(acc,aw,ah)
+            brim=QRectF(target.left()+width*anchor_x-aw*.44,top+height*anchor_y-ah*.71,aw,ah)
+            painter.drawPixmap(brim,sharp_acc,QRectF(sharp_acc.rect()))
 
     def sprite_transform(self,painter,now):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -862,15 +918,13 @@ class Pet(QWidget):
                 self.drag_target_angle=0.0
                 target_ang=0.0
                 stiffness,damping=185.0,13.5
-            ang_acc=(target_ang-self.drag_angle)*stiffness-self.drag_ang_vel*damping
-            self.drag_ang_vel+=ang_acc*dt
-            self.drag_angle+=self.drag_ang_vel*dt
+            self.drag_angle,self.drag_ang_vel=damped_spring(
+                self.drag_angle,self.drag_ang_vel,target_ang,stiffness,damping,dt)
             if not self.dragging and abs(self.drag_angle)<0.08 and abs(self.drag_ang_vel)<0.3:
                 self.drag_angle=0.0;self.drag_ang_vel=0.0
 
-            b_acc=-self.bounce_val*240.0-self.bounce_vel*14.5
-            self.bounce_vel+=b_acc*dt
-            self.bounce_val+=self.bounce_vel*dt
+            self.bounce_val,self.bounce_vel=damped_spring(
+                self.bounce_val,self.bounce_vel,0.,240.,14.5,dt)
             if abs(self.bounce_val)<0.002 and abs(self.bounce_vel)<0.02:
                 self.bounce_val=0.0;self.bounce_vel=0.0
 

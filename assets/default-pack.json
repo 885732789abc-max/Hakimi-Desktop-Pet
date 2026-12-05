@@ -1,6 +1,10 @@
 {
   "schema": 1,
   "id": "default",
+  "sleepcap_anchors": {
+    "default": [0.515, 0.265, 0.69],
+    "cat-drag.png": [0.510, 0.147, 0.37]
+  },
   "name": "哈基米 · 反重力原版猫猫",
   "actions": {
     "idle": {
