@@ -22,7 +22,11 @@
 
 这可不是那种只会干巴巴复读“你好请问有什么可以帮您”的普通桌面挂件——猫猫是一只拥有**双模 AI 大脑、视觉读屏、网易云音乐独立控音、58 款热门游戏黑话弹幕库、8 套极光气泡皮肤、12 枚专属表情包**，甚至还能被一把拎起来满屏幕甩着弹跳的赛博星芒猫娘！
 
-所有配置、API Key 与聊天记录**纯本地保存**，下载即可开箱即用。
+所有配置、API Key 与聊天记录**保存于本机**。哈基米在等主人领养喵！
+
+**🐾 Windows 10/11 x64 绿色版**：[下载 ZIP](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/download/v1.0.0/Hakimi-Desktop-Pet-v1.0.0-win64.zip) · [v1.0.0 发布页](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/tag/v1.0.0)
+
+解压完整目录，双击 `HakimiCompanion.exe` 即可启动，无需安装 Python。
 
 ---
 
@@ -76,7 +80,7 @@
 | **支持模型** | OpenAI / Gemini API / DeepSeek / 硅基流动 / OpenRouter / **本地 Ollama（免费）** | Google Gemini 网页版原生模型 + 联网搜索 + 原生 MCP 工具链 |
 | **视觉读屏 (F8)** | ✅ 选多模态模型（如 `gpt-4o-mini`、`gemini-2.5-flash`、`Qwen-VL`）即可 | ✅ 自动向 Gemini 网页发送截图 |
 | **网易云 & 游戏黑话工具** | ✅ 原生 Function Calling 自动调用 | ✅ 原生 MCP Tools (`control_music` / `query_game_memes`) |
-| **费用** | 按所选 API 计费（Ollama 本地运行完全免费） | 复用个人 Google Gemini 网页额度，**零额外 API 费用** |
+| **费用** | 按所选 API 计费（Ollama 本地运行完全免费） | 使用支持自定义 MCP 的 Gemini 网页账号及其可用额度，**无需另购 API** |
 
 ---
 
@@ -87,7 +91,7 @@
 1. 确保电脑已安装 **Python 3.10+**（安装时勾选 `Add Python to PATH`）。
 2. 克隆或下载本仓库：
    ```bash
-   git clone https://github.com/<你的用户名>/Hakimi-Desktop-Pet.git
+   git clone https://github.com/885732789abc-max/Hakimi-Desktop-Pet.git
    cd Hakimi-Desktop-Pet
    ```
 3. 直接双击 **`start.bat`**！
