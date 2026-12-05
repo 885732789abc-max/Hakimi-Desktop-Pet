@@ -133,9 +133,10 @@ class ChatPanel(QDialog):
         def input_menu(point):
             menu = self.input.createStandardContextMenu()
             menu.addSeparator()
-            menu.addAction('打开 Gemini', bridge.open_conversation)
+            if bridge.mode == 'gemini_mcp':
+                menu.addAction('打开 Gemini', bridge.open_conversation)
+                menu.addAction('管理 Gemini 关联应用', bridge.open_connector)
             menu.addAction('新会话', bridge.new_chat)
-            menu.addAction('管理 Gemini 关联应用', bridge.open_connector)
             menu.addAction('设置', settings_callback)
             menu.exec(self.input.mapToGlobal(point))
 

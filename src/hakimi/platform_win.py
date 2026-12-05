@@ -347,7 +347,11 @@ def _capture_desktop_scaled(bbox, max_edge):
 def capture_screen_fast(bbox=None, *, allow_black=False, max_edge=1280, max_bytes=240000):
     """Capture and encode a screen without asking the foreground application to paint."""
     import io
-    from PIL import Image
+    try:
+        from PIL import Image
+    except ImportError:
+        logging.warning('Pillow (PIL) is not installed; falling back to Qt screen capture')
+        return b'', False
 
     try:
         img = _capture_desktop_scaled(bbox, max_edge) if IS_WIN and bbox else None
@@ -356,7 +360,7 @@ def capture_screen_fast(bbox=None, *, allow_black=False, max_edge=1280, max_byte
 
             img = ImageGrab.grab(bbox=bbox, all_screens=bbox is not None)
             img.thumbnail((max_edge, max_edge), Image.Resampling.BILINEAR)
-    except (OSError, ValueError):
+    except (ImportError, OSError, ValueError):
         logging.exception('Desktop capture failed')
         return b'', False
 

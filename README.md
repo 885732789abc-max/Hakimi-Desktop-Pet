@@ -95,7 +95,7 @@
    cd Hakimi-Desktop-Pet
    ```
 3. 直接双击 **`start.bat`**！
-   - 首次运行会自动创建 `.venv` 虚拟环境并安装唯一的依赖 `PySide6`；
+   - 首次运行会自动创建 `.venv` 虚拟环境并安装核心依赖 `PySide6` 与 `Pillow`；
    - 几秒后，哈基米就会蹦到你的桌面上啦喵！
 
 ### 方式 2：命令行启动
@@ -163,7 +163,7 @@ Hakimi-Desktop-Pet/
 ├── run.py                  # 启动入口
 ├── start.bat               # Windows 一键启动脚本（自动建 venv + 装依赖）
 ├── build.bat               # PyInstaller 一键打包绿色版 EXE
-├── requirements.txt        # 仅需 PySide6>=6.6.0（网络与音效全 stdlib 零外部依赖）
+├── requirements.txt        # 核心依赖 PySide6>=6.6.0 + Pillow>=10.0.0（网络与音效全 stdlib 零外部依赖）
 ├── src/hakimi/
 │   ├── app.py              # 主应用生命周期、系统托盘、全局快捷键、自动读屏
 │   ├── pet.py              # 透明置顶桌宠、抛球弹跳物理、情绪联动、右键轮盘

@@ -541,10 +541,18 @@ class Pet(QWidget):
             pass
 
     def set_music_state(self,playing,title='',artist=''):
+        was_playing=self.music_playing
         self.music_playing=bool(playing)
         self.music_title=(title or '').strip()
         self.music_artist=(artist or '').strip()
         self.radial_menu.set_music_state(self.music_playing,self.music_title)
+        if self.music_playing!=was_playing:
+            if (self.music_playing and 'music' in self.pack.actions
+                    and not self.dragging and not self.sleeping
+                    and self.player.action.name in ('idle','sit','blink_slow','look_around')):
+                self.player.play('music',0,True)
+            elif not self.music_playing and self.player.action.name=='music':
+                self.player.play('idle',0,True)
 
     def cycle_bubble_skin(self):
         cur=self.config['bubble_skin']
@@ -1116,8 +1124,9 @@ class Pet(QWidget):
         elif airborne and self.vy>90:base='fall'
         elif busy:base='working'
         elif moving and base not in ('sleep','drowsy','sit'):base='walk'
-        elif self.music_playing and base=='idle' and 'music' in self.pack.actions:base='music'
-        if self.chat_open and not self.sleeping and not busy:base='idle'
+        elif self.music_playing and base in ('idle','sit') and 'music' in self.pack.actions:base='music'
+        if self.chat_open and not self.sleeping and not busy:
+            base='music' if (self.music_playing and 'music' in self.pack.actions) else 'idle'
         interrupted=self.dragging or moving or busy or self.chat_open or airborne
         returned=old_rest!='idle' and self.behavior.rest=='idle' and not self.sleeping
         if ((self.player.action.effect=='pose' and (interrupted or returned) or
@@ -1130,6 +1139,8 @@ class Pet(QWidget):
                 if not reaction:self.behavior.queue('perk_up',now,1)
                 self.behavior.next_reaction=min(self.behavior.next_reaction,now+1)
         self.player.set_base(base);self.player.tick(now)
+        if reaction and base=='music' and reaction in ('sit','blink_slow','look_around','stretch'):
+            reaction=None
         if reaction:
             if reaction=='pat':
                 self.emotion.mood=min(1,self.emotion.mood+.025);self.emotion.last=now
@@ -1480,8 +1491,9 @@ class Pet(QWidget):
         for label,sample in preview_samples:
             previews.addAction(label,lambda checked=False,s=sample:self.bubble_preview_requested.emit(s))
         menu.addSeparator()
-        menu.addAction('显示 Gemini 后台窗口',self.bridge.open_conversation)
-        menu.addAction('隐藏 Gemini 后台窗口',self.bridge.hide_conversation)
+        if self.config['backend_mode']=='gemini_mcp':
+            menu.addAction('显示 Gemini 后台窗口',self.bridge.open_conversation)
+            menu.addAction('隐藏 Gemini 后台窗口',self.bridge.hide_conversation)
         menu.addAction('重建哈基米会话',self.bridge.new_chat)
         menu.addSeparator()
         modes=menu.addMenu('活动模式')

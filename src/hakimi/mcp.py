@@ -15,7 +15,7 @@ from .music import control_music
 from .theme import BUBBLE_SKIN_KEYS, build_reply_with_directives, mood_summary, normalize_skin
 
 
-PORT = 17642
+PORT = 17645
 NAME = "Hakimi Desktop"
 PROTOCOLS = {"2025-03-26", "2025-06-18", "2025-11-25"}
 CODE = {"type": "string", "description": "The 32-character session code supplied by the desktop pet."}

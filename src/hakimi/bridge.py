@@ -55,6 +55,11 @@ class DesktopConversationBridge(QObject):
     def _mode(self) -> str:
         return "gemini_mcp" if self.config["backend_mode"] == "gemini_mcp" else "api"
 
+    @property
+    def mode(self) -> str:
+        """Configured conversation mode for the desktop UI."""
+        return self._mode()
+
     def _start_mcp_stack(self):
         port = int(self.config["mcp_port"] or DEFAULT_MCP_PORT)
         get_skin = lambda: self.config["bubble_skin"]

@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -18,7 +19,7 @@ from .mcp import Handler, Server
 
 
 HWND_FILE = DATA / "hidden-window.txt"
-WINDOW_MARK = "HakimiCompanion.ManagedWindow.1"
+WINDOW_MARK = "HakimiCompanion.ManagedWindow.2"
 HOME_URL = "https://gemini.google.com/app"
 CHAT_LINK = re.compile(r"https://gemini\.google\.com/(?:u/\d+/)?app/[a-zA-Z0-9_-]{6,80}")
 CONTROL_PORT = 17643
@@ -45,6 +46,10 @@ def _find_chromium_browser(custom_path: str = "") -> Path | None:
     for cand in candidates:
         if cand.is_file():
             return cand
+    for name in ("chrome", "google-chrome", "chromium", "chromium-browser", "msedge"):
+        found = shutil.which(name)
+        if found:
+            return Path(found)
     return None
 
 
@@ -53,25 +58,69 @@ def _same_chat(left, right):
                 and left.rsplit("/", 1)[-1] == right.rsplit("/", 1)[-1])
 
 
-def _read_hidden_hwnd() -> int:
+def _find_window_for_pid(pid: int) -> int:
+    if sys.platform != "win32" or not pid:
+        return 0
+    user32 = ctypes.windll.user32
+    found = []
+    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def _enum_cb(hwnd, _lparam):
+        proc_id = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(proc_id))
+        if proc_id.value != pid:
+            return True
+        cls_buf = ctypes.create_unicode_buffer(128)
+        user32.GetClassNameW(ctypes.c_void_p(hwnd), cls_buf, 128)
+        if cls_buf.value.startswith("Chrome_WidgetWin"):
+            title_len = user32.GetWindowTextLengthW(ctypes.c_void_p(hwnd))
+            if title_len > 0:
+                found.append(int(hwnd))
+                return False
+        return True
+
+    try:
+        user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+    except Exception:
+        return 0
+    if found:
+        hwnd = found[0]
+        try:
+            set_prop = user32.SetPropW
+            set_prop.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p]
+            set_prop(ctypes.c_void_p(hwnd), WINDOW_MARK, ctypes.c_void_p(1))
+            HWND_FILE.write_text(str(hwnd), encoding="utf-8")
+        except OSError:
+            pass
+        return hwnd
+    return 0
+
+
+def _read_hidden_hwnd(pid: int = 0) -> int:
     try:
         raw = HWND_FILE.read_text(encoding="utf-8").strip()
         hwnd = int(raw)
         if hwnd and sys.platform == "win32":
-            get_prop = ctypes.windll.user32.GetPropW
-            get_prop.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
-            get_prop.restype = ctypes.c_void_p
-            if get_prop(ctypes.c_void_p(hwnd), WINDOW_MARK) == 1:
-                return hwnd
+            user32 = ctypes.windll.user32
+            if user32.IsWindow(ctypes.c_void_p(hwnd)):
+                owner = ctypes.c_ulong(0)
+                user32.GetWindowThreadProcessId(ctypes.c_void_p(hwnd), ctypes.byref(owner))
+                if pid and owner.value != pid:
+                    return _find_window_for_pid(pid)
+                get_prop = user32.GetPropW
+                get_prop.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+                get_prop.restype = ctypes.c_void_p
+                if get_prop(ctypes.c_void_p(hwnd), WINDOW_MARK) == 1:
+                    return hwnd
     except (OSError, ValueError):
         pass
-    return 0
+    return _find_window_for_pid(pid) if pid else 0
 
 
-def _set_hidden_window_visible(visible: bool) -> bool:
+def _set_hidden_window_visible(visible: bool, pid: int = 0) -> bool:
     if sys.platform != "win32":
         return False
-    hwnd = _read_hidden_hwnd()
+    hwnd = _read_hidden_hwnd(pid)
     if not hwnd:
         return False
     user32 = ctypes.windll.user32
@@ -111,55 +160,16 @@ def _set_hidden_window_visible(visible: bool) -> bool:
     return True
 
 
-def _close_hidden_window():
+def _close_hidden_window(pid: int = 0):
     if sys.platform != "win32":
         return
-    hwnd = _read_hidden_hwnd()
+    hwnd = _read_hidden_hwnd(pid)
     if hwnd:
         ctypes.windll.user32.PostMessageW(ctypes.c_void_p(hwnd), 0x0010, 0, 0)
     try:
         HWND_FILE.unlink(missing_ok=True)
     except OSError:
         pass
-
-
-def _discover_and_mark_browser_hwnd(target_pid: int | None = None) -> int:
-    """Locate the managed Gemini Chrome/Edge window, mark it with WINDOW_MARK, and persist HWND_FILE."""
-    if sys.platform != "win32":
-        return 0
-    user32 = ctypes.windll.user32
-    found: list[int] = []
-    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-
-    def _cb(hwnd, _lparam):
-        cls_buf = ctypes.create_unicode_buffer(64)
-        user32.GetClassNameW(hwnd, cls_buf, 64)
-        if cls_buf.value != "Chrome_WidgetWin_1":
-            return True
-        pid = ctypes.c_ulong(0)
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        title_buf = ctypes.create_unicode_buffer(256)
-        user32.GetWindowTextW(hwnd, title_buf, 256)
-        title = title_buf.value or ""
-        if (target_pid and pid.value == target_pid and title) or ("Gemini" in title and pid.value != os.getpid()):
-            found.append(int(hwnd))
-            return False
-        return True
-
-    user32.EnumWindows(WNDENUMPROC(_cb), 0)
-    if not found:
-        return 0
-    hwnd = found[0]
-    set_prop = user32.SetPropW
-    set_prop.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p]
-    set_prop.restype = ctypes.c_bool
-    set_prop(ctypes.c_void_p(hwnd), WINDOW_MARK, ctypes.c_void_p(1))
-    try:
-        HWND_FILE.parent.mkdir(parents=True, exist_ok=True)
-        HWND_FILE.write_text(str(hwnd), encoding="utf-8")
-    except OSError:
-        pass
-    return hwnd
 
 
 class ControlServer(Server):
@@ -246,7 +256,17 @@ class Host:
 
     def stop(self):
         self.active = False
-        _close_hidden_window()
+        pid = self.launcher.pid if self.launcher and self.launcher.poll() is None else 0
+        _close_hidden_window(pid)
+        if self.launcher is not None and self.launcher.poll() is None:
+            try:
+                self.launcher.wait(timeout=1.5)
+            except subprocess.TimeoutExpired:
+                try:
+                    self.launcher.terminate()
+                except OSError:
+                    pass
+        self.launcher = None
         self.server.shutdown()
         self.server.server_close()
 
@@ -275,7 +295,11 @@ class Host:
     def _launch_browser(self, *, hidden=True):
         if self.launcher is not None and self.launcher.poll() is None:
             if not hidden:
-                self.show_when_ready = True
+                if _set_hidden_window_visible(True, pid=self.launcher.pid):
+                    self.parked = False
+                    self.show_when_ready = False
+                else:
+                    self.show_when_ready = True
             return True
         # 避免重启后残留旧隐藏浏览器窗口越开越多
         if self.browser_tab is None:
@@ -302,15 +326,17 @@ class Host:
         try:
             self.launcher = self.powershell(launch_url, hidden=hidden, managed=True)
             return True
-        except OSError:
+        except OSError as exc:
             self.launcher = None
             logging.exception("Could not start Gemini desktop client")
-            self.detail = "Gemini 猫猫客户端暂时打不开。"
+            msg = str(exc).strip()
+            self.detail = msg or "Gemini 猫猫客户端暂时打不开。"
             return False
 
     def hide_window(self):
         with self.lock:
-            if not _set_hidden_window_visible(False):
+            pid = self.launcher.pid if self.launcher and self.launcher.poll() is None else 0
+            if not _set_hidden_window_visible(False, pid=pid):
                 return False
             self.parked = True
             return True
@@ -324,11 +350,13 @@ class Host:
                 logging.exception("Could not open Gemini desktop client")
                 return False
         with self.lock:
+            pid = self.launcher.pid if self.launcher and self.launcher.poll() is None else 0
+            if _set_hidden_window_visible(True, pid=pid):
+                self.parked = False
+                self.show_when_ready = False
+                return True
             if self.launcher is not None and self.launcher.poll() is None:
                 self.show_when_ready = True
-                return True
-            if _set_hidden_window_visible(True):
-                self.parked = False
                 return True
             return self._launch_browser(hidden=False)
 
@@ -423,16 +451,14 @@ class Host:
 
     def poll(self):
         with self.lock:
-            launching = self.launcher is not None and self.launcher.poll() is None
-            if not _read_hidden_hwnd() and (launching or self.browser_tab is not None):
-                pid = self.launcher.pid if self.launcher is not None else None
-                discovered = _discover_and_mark_browser_hwnd(pid)
-                if discovered and self.parked and not self.show_when_ready:
-                    _set_hidden_window_visible(False)
-            if self.show_when_ready and _set_hidden_window_visible(True):
+            now = time.monotonic()
+            pid = self.launcher.pid if self.launcher is not None and self.launcher.poll() is None else 0
+            launching = bool(pid and (now - self.last_launch < BROWSER_START_GRACE))
+            if self.parked and not self.show_when_ready and pid and not _read_hidden_hwnd():
+                _set_hidden_window_visible(False, pid=pid)
+            if self.show_when_ready and _set_hidden_window_visible(True, pid=pid):
                 self.show_when_ready = False
                 self.parked = False
-            now = time.monotonic()
             if self.browser_tab is None or now - self.last_browser > BROWSER_HEARTBEAT_TIMEOUT:
                 self.ready = False
                 self.editor_ready = False

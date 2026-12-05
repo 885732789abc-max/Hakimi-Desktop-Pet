@@ -332,6 +332,317 @@ def _is_cloudmusic_running() -> bool:
         return False
 
 
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", ctypes.c_uint32),
+        ("Data2", ctypes.c_uint16),
+        ("Data3", ctypes.c_uint16),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+    @classmethod
+    def from_str(cls, text: str) -> "_GUID":
+        import uuid
+
+        u = uuid.UUID(text)
+        g = cls()
+        g.Data1, g.Data2, g.Data3 = u.fields[0], u.fields[1], u.fields[2]
+        g.Data4 = (ctypes.c_ubyte * 8)(*u.bytes[8:])
+        return g
+
+
+def _com_vcall(ptr, index: int, restype, *argspecs):
+    vtbl = ctypes.cast(ptr, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    argtypes = [ctypes.c_void_p] + [a for a, _ in argspecs]
+    values = [ptr] + [v for _, v in argspecs]
+    fn = ctypes.WINFUNCTYPE(restype, *argtypes)(vtbl[index])
+    return fn(*values)
+
+
+def _com_release(ptr) -> None:
+    if ptr and getattr(ptr, "value", None):
+        try:
+            _com_vcall(ptr, 2, ctypes.c_ulong)
+        except Exception:
+            pass
+
+
+def _get_ncm_window_track() -> tuple[str, str]:
+    """Read current song title and artist from NetEase Cloud Music main window title."""
+    if not IS_WIN:
+        return ("", "")
+    try:
+        user32 = ctypes.windll.user32
+        hwnd = int(user32.FindWindowW(_NCM_MAIN_CLASS, None) or 0)
+        if not hwnd:
+            return ("", "")
+        buf = ctypes.create_unicode_buffer(512)
+        n = int(user32.GetWindowTextW(ctypes.c_void_p(hwnd), buf, 512) or 0)
+        raw = buf.value[:n].strip() if n > 0 else ""
+        if not raw or raw.lower() in ("网易云音乐", "netease cloud music", "cloudmusic"):
+            return ("", "")
+        if " - " in raw:
+            title, artist = raw.rsplit(" - ", 1)
+            return (title.strip(), artist.strip())
+        return (raw, "")
+    except Exception:
+        return ("", "")
+
+
+def _wasapi_cloudmusic_status() -> dict:
+    """Fast pure-ctypes WASAPI check for cloudmusic.exe audio session state and peak level."""
+    if not IS_WIN:
+        return {"found": False, "sessions": 0, "active": False, "peak": 0.0}
+    import ctypes.wintypes as wt
+
+    ole32 = ctypes.windll.ole32
+    kernel32 = ctypes.windll.kernel32
+    co_hr = int(ole32.CoInitializeEx(None, 0))
+    co_inited = co_hr in (0, 1)
+
+    clsid_enum = _GUID.from_str("BCDE0395-E52F-467C-8E3D-C4579291692E")
+    iid_enum = _GUID.from_str("A95664D2-9614-4F35-A746-DE8DB63617E6")
+    iid_mgr2 = _GUID.from_str("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
+    iid_ctl2 = _GUID.from_str("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
+    iid_meter = _GUID.from_str("C02216F6-8C67-4B5B-9D00-D008E73E0064")
+
+    sessions_found = 0
+    any_active = False
+    max_peak = 0.0
+    enum_ptr = ctypes.c_void_p()
+    coll_ptr = ctypes.c_void_p()
+    devices: list[ctypes.c_void_p] = []
+
+    try:
+        hr = int(
+            ole32.CoCreateInstance(
+                ctypes.byref(clsid_enum),
+                None,
+                23,
+                ctypes.byref(iid_enum),
+                ctypes.byref(enum_ptr),
+            )
+        )
+        if hr != 0 or not enum_ptr.value:
+            return {"found": False, "sessions": 0, "active": False, "peak": 0.0}
+
+        hr_coll = int(
+            _com_vcall(
+                enum_ptr,
+                3,
+                ctypes.c_long,
+                (ctypes.c_int, 0),  # eRender
+                (wt.DWORD, 1),  # DEVICE_STATE_ACTIVE
+                (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(coll_ptr)),
+            )
+        )
+        if hr_coll == 0 and coll_ptr.value:
+            dev_count = ctypes.c_uint(0)
+            if int(_com_vcall(coll_ptr, 3, ctypes.c_long, (ctypes.POINTER(ctypes.c_uint), ctypes.byref(dev_count)))) == 0:
+                for idx in range(dev_count.value):
+                    dev_ptr = ctypes.c_void_p()
+                    if (
+                        int(
+                            _com_vcall(
+                                coll_ptr,
+                                4,
+                                ctypes.c_long,
+                                (ctypes.c_uint, idx),
+                                (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(dev_ptr)),
+                            )
+                        )
+                        == 0
+                        and dev_ptr.value
+                    ):
+                        devices.append(dev_ptr)
+
+        if not devices:
+            dev_ptr = ctypes.c_void_p()
+            if (
+                int(
+                    _com_vcall(
+                        enum_ptr,
+                        4,
+                        ctypes.c_long,
+                        (ctypes.c_int, 0),
+                        (ctypes.c_int, 1),
+                        (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(dev_ptr)),
+                    )
+                )
+                == 0
+                and dev_ptr.value
+            ):
+                devices.append(dev_ptr)
+
+        for dev_ptr in devices:
+            mgr_ptr = ctypes.c_void_p()
+            senum_ptr = ctypes.c_void_p()
+            try:
+                if (
+                    int(
+                        _com_vcall(
+                            dev_ptr,
+                            3,
+                            ctypes.c_long,
+                            (ctypes.POINTER(_GUID), ctypes.byref(iid_mgr2)),
+                            (wt.DWORD, 23),
+                            (ctypes.c_void_p, None),
+                            (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(mgr_ptr)),
+                        )
+                    )
+                    != 0
+                    or not mgr_ptr.value
+                ):
+                    continue
+                if (
+                    int(_com_vcall(mgr_ptr, 5, ctypes.c_long, (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(senum_ptr))))
+                    != 0
+                    or not senum_ptr.value
+                ):
+                    continue
+                count = ctypes.c_int(0)
+                if int(_com_vcall(senum_ptr, 3, ctypes.c_long, (ctypes.POINTER(ctypes.c_int), ctypes.byref(count)))) != 0:
+                    continue
+                for i in range(count.value):
+                    ctl_ptr = ctypes.c_void_p()
+                    ctl2_ptr = ctypes.c_void_p()
+                    meter_ptr = ctypes.c_void_p()
+                    try:
+                        if (
+                            int(
+                                _com_vcall(
+                                    senum_ptr,
+                                    4,
+                                    ctypes.c_long,
+                                    (ctypes.c_int, i),
+                                    (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(ctl_ptr)),
+                                )
+                            )
+                            != 0
+                            or not ctl_ptr.value
+                        ):
+                            continue
+                        if (
+                            int(
+                                _com_vcall(
+                                    ctl_ptr,
+                                    0,
+                                    ctypes.c_long,
+                                    (ctypes.POINTER(_GUID), ctypes.byref(iid_ctl2)),
+                                    (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(ctl2_ptr)),
+                                )
+                            )
+                            != 0
+                            or not ctl2_ptr.value
+                        ):
+                            continue
+                        pid = wt.DWORD(0)
+                        _com_vcall(ctl2_ptr, 14, ctypes.c_long, (ctypes.POINTER(wt.DWORD), ctypes.byref(pid)))
+                        if not pid.value:
+                            continue
+                        hproc = kernel32.OpenProcess(0x1000, False, pid.value)
+                        if not hproc:
+                            continue
+                        exe_name = ""
+                        try:
+                            buf = ctypes.create_unicode_buffer(512)
+                            sz = wt.DWORD(512)
+                            if kernel32.QueryFullProcessImageNameW(hproc, 0, buf, ctypes.byref(sz)):
+                                exe_name = buf.value.rsplit("\\", 1)[-1].lower()
+                        finally:
+                            kernel32.CloseHandle(hproc)
+                        if exe_name != "cloudmusic.exe":
+                            continue
+                        sessions_found += 1
+                        state = ctypes.c_int(0)
+                        if int(_com_vcall(ctl_ptr, 3, ctypes.c_long, (ctypes.POINTER(ctypes.c_int), ctypes.byref(state)))) == 0:
+                            if state.value == 1:
+                                any_active = True
+                        if (
+                            int(
+                                _com_vcall(
+                                    ctl_ptr,
+                                    0,
+                                    ctypes.c_long,
+                                    (ctypes.POINTER(_GUID), ctypes.byref(iid_meter)),
+                                    (ctypes.POINTER(ctypes.c_void_p), ctypes.byref(meter_ptr)),
+                                )
+                            )
+                            == 0
+                            and meter_ptr.value
+                        ):
+                            peak = ctypes.c_float(0.0)
+                            if int(_com_vcall(meter_ptr, 3, ctypes.c_long, (ctypes.POINTER(ctypes.c_float), ctypes.byref(peak)))) == 0:
+                                if peak.value > max_peak:
+                                    max_peak = float(peak.value)
+                    finally:
+                        _com_release(meter_ptr)
+                        _com_release(ctl2_ptr)
+                        _com_release(ctl_ptr)
+            finally:
+                _com_release(senum_ptr)
+                _com_release(mgr_ptr)
+    except Exception:
+        logging.debug("WASAPI cloudmusic status check failed", exc_info=True)
+    finally:
+        for dev_ptr in devices:
+            _com_release(dev_ptr)
+        _com_release(coll_ptr)
+        _com_release(enum_ptr)
+        if co_inited:
+            try:
+                ole32.CoUninitialize()
+            except Exception:
+                pass
+
+    return {
+        "found": sessions_found > 0,
+        "sessions": sessions_found,
+        "active": any_active,
+        "peak": round(max_peak, 6),
+    }
+
+
+def get_playback_status() -> dict:
+    """Fast, reliable NetEase Cloud Music playback detection (WASAPI + window title + SMTC fallback)."""
+    if not IS_WIN:
+        return {"running": False, "playing": False, "title": "", "artist": "", "source": "none"}
+    try:
+        hwnd = int(ctypes.windll.user32.FindWindowW(_NCM_MAIN_CLASS, None) or 0)
+    except Exception:
+        hwnd = 0
+    running = bool(hwnd) or _is_cloudmusic_running()
+    if not running:
+        return {"running": False, "playing": False, "title": "", "artist": "", "source": "none"}
+
+    title, artist = _get_ncm_window_track()
+    wasapi = _wasapi_cloudmusic_status()
+    if wasapi.get("found"):
+        playing = bool(wasapi.get("active") or float(wasapi.get("peak") or 0.0) > 0.0005)
+        return {
+            "running": True,
+            "playing": playing,
+            "title": title,
+            "artist": artist,
+            "active": bool(wasapi.get("active")),
+            "peak": float(wasapi.get("peak") or 0.0),
+            "source": "wasapi",
+        }
+
+    smtc = _smtc_op("status")
+    if smtc.get("available"):
+        status = str(smtc.get("playback_status") or "").lower()
+        return {
+            "running": True,
+            "playing": status == "playing",
+            "title": str(smtc.get("title") or "").strip() or title,
+            "artist": str(smtc.get("artist") or "").strip() or artist,
+            "source": "smtc",
+        }
+
+    return {"running": True, "playing": False, "title": title, "artist": artist, "source": "window"}
+
+
 def _read_playing_queue(limit: int = 8) -> dict:
     path = Path(os.path.expandvars(r"%LOCALAPPDATA%\Netease\CloudMusic\webdata\file\playingList"))
     if not path.exists():
@@ -662,7 +973,8 @@ def control_music(
         raise ValueError("action is required")
 
     if act == "status":
-        running = _is_cloudmusic_running()
+        playback = get_playback_status()
+        running = bool(playback.get("running"))
         audio = _audio_op("get") if running else {"found": False}
         smtc = _smtc_op("status") if running else {"available": False}
         queue = _read_playing_queue(limit=8)
@@ -670,6 +982,10 @@ def control_music(
             "status": "ok",
             "action": "status",
             "running": running,
+            "playing": bool(playback.get("playing")),
+            "title": str(playback.get("title") or ""),
+            "artist": str(playback.get("artist") or ""),
+            "playback": playback,
             "exe": _find_cloudmusic_exe(),
             "audio": audio,
             "smtc": smtc,

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication,QFileDialog,QSystemTrayIcon,QMessageB
 
 from .config import Config,ROOT,DATA,DEFAULT_AUTO_SCREEN_PROMPT,setup_logging
 from .bridge import DesktopConversationBridge
-from .music import _is_cloudmusic_running, _smtc_op, set_custom_cloudmusic_exe
+from .music import get_playback_status, set_custom_cloudmusic_exe
 from .pet import Pet
 from .platform_win import Hotkeys,monitor_rects,capture_screen_fast
 from .ui import ChatPanel,Settings,ScreenshotPrompt,capture_screen
@@ -72,8 +72,8 @@ class Application:
         self._capture_signals.music_status.connect(self._on_music_status)
         self._music_polling=False
         self._last_music_key=('', False)
-        self.music_timer=QTimer();self.music_timer.timeout.connect(self.poll_music_status);self.music_timer.start(6000)
-        QTimer.singleShot(1800, self.poll_music_status)
+        self.music_timer=QTimer();self.music_timer.timeout.connect(self.poll_music_status);self.music_timer.start(2500)
+        QTimer.singleShot(1200, self.poll_music_status)
         self._auto_black_retries=0
         self.auto_screen_timer=QTimer();self.auto_screen_timer.timeout.connect(self.trigger_auto_screen_read)
         self.sync_auto_screen_timer()
@@ -229,13 +229,10 @@ class Application:
         def worker():
             playing=False;title='';artist=''
             try:
-                if _is_cloudmusic_running():
-                    info=_smtc_op('status')
-                    if info.get('available'):
-                        status=str(info.get('playback_status') or '').lower()
-                        playing=(status=='playing')
-                        title=str(info.get('title') or '').strip()
-                        artist=str(info.get('artist') or '').strip()
+                info=get_playback_status()
+                playing=bool(info.get('playing'))
+                title=str(info.get('title') or '').strip()
+                artist=str(info.get('artist') or '').strip()
             except Exception:
                 logging.debug('Music poll skipped',exc_info=True)
             finally:
