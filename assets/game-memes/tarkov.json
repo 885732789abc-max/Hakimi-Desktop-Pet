@@ -1,0 +1,13 @@
+{
+  "id": "tarkov",
+  "name": "逃离塔科夫",
+  "category": "硬核搜打撤FPS",
+  "aliases": ["逃离塔科夫", "塔科夫", "eft", "tarkov"],
+  "formulas": [
+    {"pattern": "头眼。", "scene": "穿着满级神装结果被对面一枪精准爆眼瞬间回大厅时", "note": "塔科夫玩家最极简、最具PTSD杀伤力的神评弹幕"}
+  ],
+  "slang": [
+    {"term": "搜打撤 / 头眼 / 跑刀", "meaning": "搜刮-战斗-撤离玩法鼻祖、头部眼部秒杀PTSD、空手近战入局搜刮"},
+    {"term": "PMC / Scav / 黑商（Fence）", "meaning": "雇佣兵主角、拾荒者模式与好感度关联商人"}
+  ]
+}

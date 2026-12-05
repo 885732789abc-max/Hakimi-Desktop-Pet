@@ -1,0 +1,492 @@
+{
+  "schema": 1,
+  "id": "default",
+  "name": "哈基米 · 反重力原版猫猫",
+  "actions": {
+    "idle": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 0,
+      "duration": 0,
+      "effect": ""
+    },
+    "walk": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 0,
+      "effect": ""
+    },
+    "sit": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 0,
+      "duration": 30,
+      "effect": "expression"
+    },
+    "sleep": {
+      "enter": [],
+      "loop": [
+        "cat-blink.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 0,
+      "duration": 0,
+      "effect": "expression"
+    },
+    "stretch": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 3,
+      "effect": "expression"
+    },
+    "working": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 2,
+      "duration": 0,
+      "effect": ""
+    },
+    "happy": {
+      "enter": [],
+      "loop": [
+        "cat-proud.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 1.7,
+      "effect": ""
+    },
+    "hurt": {
+      "enter": [],
+      "loop": [
+        "cat-sad.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 1.7,
+      "effect": ""
+    },
+    "curious": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 1.7,
+      "effect": ""
+    },
+    "drag": {
+      "enter": [],
+      "loop": [
+        "cat-drag.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 8,
+      "duration": 0,
+      "effect": ""
+    },
+    "music": {
+      "enter": [],
+      "loop": [
+        "cat-music.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 0,
+      "duration": 0,
+      "effect": ""
+    },
+    "land": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 6,
+      "duration": 0.45,
+      "effect": ""
+    },
+    "notice": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 2,
+      "duration": 1.6,
+      "effect": "expression"
+    },
+    "look_around": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 2.4,
+      "effect": "expression"
+    },
+    "content": {
+      "enter": [],
+      "loop": [
+        "cat-proud.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 2.4,
+      "effect": "expression"
+    },
+    "blink_slow": {
+      "enter": [],
+      "loop": [
+        "cat-blink.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 1.6,
+      "effect": "expression"
+    },
+    "yawn": {
+      "enter": [],
+      "loop": [
+        "cat-blink.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 2,
+      "duration": 2.4,
+      "effect": "expression"
+    },
+    "wake_up": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 3,
+      "duration": 2.4,
+      "effect": "expression"
+    },
+    "drowsy": {
+      "enter": [],
+      "loop": [
+        "cat-blink.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 0,
+      "duration": 0,
+      "effect": "expression"
+    },
+    "pat": {
+      "enter": [],
+      "loop": [
+        "cat-proud.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 2.4,
+      "effect": "expression"
+    },
+    "edge_peek": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 2,
+      "duration": 2.4,
+      "effect": "expression"
+    },
+    "shy": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 1.7,
+      "effect": "expression"
+    },
+    "startled": {
+      "enter": [],
+      "loop": [
+        "cat-sad.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 1.7,
+      "effect": "expression"
+    },
+    "wing_adjust": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 1.7,
+      "effect": "expression"
+    },
+    "tail_flick": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 1.7,
+      "effect": "expression"
+    },
+    "fall": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 7,
+      "duration": 0,
+      "effect": "expression"
+    },
+    "glance_away": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 2.6,
+      "effect": "expression"
+    },
+    "head_tilt": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 3.2,
+      "effect": "expression"
+    },
+    "attentive": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 4.0,
+      "effect": "expression"
+    },
+    "daydream": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 4.8,
+      "effect": "expression"
+    },
+    "bashful_smile": {
+      "enter": [],
+      "loop": [
+        "cat-proud.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 3.0,
+      "effect": "expression"
+    },
+    "double_blink": {
+      "enter": [],
+      "loop": [
+        "cat-blink.png",
+        "cat-idle.png",
+        "cat-blink.png"
+      ],
+      "exit": [],
+      "fps": 5,
+      "priority": 1,
+      "duration": 1.8,
+      "effect": "expression"
+    },
+    "perk_up": {
+      "enter": [],
+      "loop": [
+        "cat-proud.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 2.2,
+      "effect": "expression"
+    },
+    "relieved": {
+      "enter": [],
+      "loop": [
+        "cat-proud.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 3.0,
+      "effect": "expression"
+    },
+    "settle": {
+      "enter": [],
+      "loop": [
+        "cat-idle.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 2.8,
+      "effect": "expression"
+    },
+    "sleepy_nod": {
+      "enter": [],
+      "loop": [
+        "cat-blink.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 1,
+      "duration": 3.5,
+      "effect": "expression"
+    },
+    "meme_shock": {
+      "enter": [],
+      "loop": [
+        "cat-sad.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 2.8,
+      "effect": "expression"
+    },
+    "meme_smug": {
+      "enter": [],
+      "loop": [
+        "cat-proud.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 3.2,
+      "effect": "expression"
+    },
+    "meme_pout": {
+      "enter": [],
+      "loop": [
+        "cat-sad.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 2.8,
+      "effect": "expression"
+    },
+    "meme_tears": {
+      "enter": [],
+      "loop": [
+        "cat-sad.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 3.4,
+      "effect": "expression"
+    },
+    "meme_dizzy": {
+      "enter": [],
+      "loop": [
+        "cat-sad.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 5,
+      "duration": 3.8,
+      "effect": "expression"
+    },
+    "meme_flop": {
+      "enter": [],
+      "loop": [
+        "cat-sad.png"
+      ],
+      "exit": [],
+      "fps": 1,
+      "priority": 4,
+      "duration": 5.2,
+      "effect": "expression"
+    }
+  },
+  "hit_regions": [
+    {
+      "name": "head",
+      "rect": [
+        0.12,
+        0.21,
+        0.85,
+        0.55
+      ]
+    },
+    {
+      "name": "cheek",
+      "rect": [
+        0.14,
+        0.55,
+        0.85,
+        0.92
+      ]
+    }
+  ],
+  "renderer_status": "反重力星语猫猫原版表情帧"
+}

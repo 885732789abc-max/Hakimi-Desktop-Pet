@@ -1,0 +1,16 @@
+{
+  "id": "valorant",
+  "name": "无畏契约",
+  "category": "FPS竞技",
+  "aliases": ["无畏契约", "瓦", "瓦罗兰特", "特战英豪", "瓦手", "valorant"],
+  "formulas": [
+    {"pattern": "颗秒！", "scene": "步枪单发精准爆头直接秒杀时", "note": "一发一颗头秒杀，瓦圈最高频喝彩词"},
+    {"pattern": "放过康康", "scene": "队伍整体低迷只有核心一人正战绩时", "note": "心疼EDG核心ZmjjKK独木难支的刷屏梗"},
+    {"pattern": "ns / nt / GLHF", "scene": "好枪喝彩、残局惜败鼓励、开局问候", "note": "Nice Shot / Nice Try / Good Luck Have Fun"}
+  ],
+  "slang": [
+    {"term": "瓦友 / 瓦搭子 / 瓦学弟 / 康康", "meaning": "玩家互称、开黑队友、高校打瓦玩家戏称、ZmjjKK"},
+    {"term": "狂徒 / 幻影 / 冥驹 / 飞将 / 莽侠 / 鬼魅 / 正义 / 奥丁", "meaning": "Vandal/Phantom/Operator等主流枪械中文简称"},
+    {"term": "纯e / 半起局 / 大拉(swing) / 晃身 / 旋转跳 / 近大远小 / 提点 / 静音接触 / 死点", "meaning": "经济策略、对枪身位技巧与进点术语"}
+  ]
+}

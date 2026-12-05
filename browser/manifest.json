@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Hakimi Desktop session",
+  "version": "1.0.2",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["quiet-pet.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "css": ["background.css"],
+      "js": ["session.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

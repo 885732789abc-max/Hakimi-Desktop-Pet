@@ -1,0 +1,3 @@
+html[data-hakimi-background] :is(.gcat-sky, .gcat-mascot, .gcat-restore) {
+  display: none !important;
+}

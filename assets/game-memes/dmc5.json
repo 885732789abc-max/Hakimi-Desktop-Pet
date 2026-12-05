@@ -1,0 +1,21 @@
+{
+  "id": "dmc5",
+  "name": "鬼泣 5",
+  "category": "硬核动作",
+  "aliases": ["鬼泣5", "鬼泣", "dmc5", "dmc", "devil may cry"],
+  "rules": [
+    {"rule": "「评价都是D不重要，音乐会替我解释一切」", "scene": "连招断档但BGM燃起来时", "examples": "I AM THE STORM THAT IS APPROACHING!"}
+  ],
+  "formulas": [
+    {"pattern": "I AM THE STORM THAT IS APPROOOOOOOOOACHING！", "scene": "维吉尔登场、拔刀次元斩或《Bury the Light》响起时", "note": "B站与Steam最高频鬼泣5刷屏弹幕"},
+    {"pattern": "塑料椅依赖症 / 重度抛瓦（Power）饥渴症", "scene": "维吉尔装逼或追求力量台词出现时", "note": "维吉尔白色塑料椅Mod与Power口音梗"},
+    {"pattern": "这小怪30秒没落地，你在玩皇牌空战啊？", "scene": "高玩浮空连招打得怪物完全落不了地时", "note": "鬼泣浮空连招标志性赞叹弹幕"},
+    {"pattern": "全程抖腿停不下来", "scene": "尼禄主题曲《Devil Trigger》响起时", "note": "极度洗脑BGM弹幕"}
+  ],
+  "slang": [
+    {"term": "动作天尊 / 皇牌空战 / 20关不过半", "meaning": "赞誉ACT天花板、无限浮空连招、调侃大量玩家卡在前六关"},
+    {"term": "丁叔（骚老头）/ 辣个男人（维吉尔）/ 兔耳魔人（尼禄）", "meaning": "三大主角玩家外号"},
+    {"term": "摩托车 / 红魂帽子 / 三节棍 / 次元斩 / 红皇后 / 蓝玫瑰 / 破魔者", "meaning": "标志性武器与招式简称"},
+    {"term": "DMD / 血宫 / 抛瓦", "meaning": "Dante Must Die最高难度、爬塔血宫模式、Power谐音"}
+  ]
+}
