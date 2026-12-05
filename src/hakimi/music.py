@@ -11,10 +11,12 @@ import ctypes
 import json
 import logging
 import os
+import queue
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -666,58 +668,190 @@ def _read_playing_queue(limit: int = 8) -> dict:
         return {"count": 0, "items": []}
 
 
+_NCM_SEARCH_DEADLINE = 12.0
+_NCM_SOCKET_TIMEOUT = 6.0
+_NCM_SEARCH_HEDGE = 0.45
+_NCM_SEARCH_BODY_LIMIT = 1024 * 1024
+_NCM_SEARCH_SLOTS = threading.BoundedSemaphore(6)
+
+
+class _NcmSearchError(ValueError):
+    """A privacy-safe machine-readable upstream failure reason."""
+
+
+def _netease_search_rows(body: object, kind: str, limit: int) -> list[dict]:
+    # NetEase can return HTTP 200 with an API error / login page and no results.
+    # Only a well-formed, successful API response can establish "not found".
+    if not isinstance(body, dict):
+        raise _NcmSearchError("invalid_response")
+    code = body.get("code")
+    if code not in (200, "200"):
+        number = str(code)
+        raise _NcmSearchError("api_" + number if number.isascii() and number.isdigit() and len(number) == 3
+                              else "invalid_api_status")
+    result = body.get("result")
+    if not isinstance(result, dict):
+        raise _NcmSearchError("invalid_result")
+    list_key, count_key = ("playlists", "playlistCount") if kind == "playlist" else ("songs", "songCount")
+    rows = result.get(list_key)
+    if rows is None and result.get(count_key) in (0, "0"):
+        return []
+    if not isinstance(rows, list) or (not rows and result.get(count_key, 0) not in (0, "0", None)):
+        raise _NcmSearchError("invalid_result")
+    out = []
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        ident = str(item.get("id", ""))
+        name = str(item.get("name") or "").strip()
+        if not ident.isascii() or not ident.isdigit() or not name:
+            continue
+        try:
+            if kind == "playlist":
+                creator = item.get("creator")
+                out.append({
+                    "id": ident, "name": name,
+                    "creator": str(creator.get("nickname") or "") if isinstance(creator, dict) else "",
+                    "track_count": int(item.get("trackCount") or 0),
+                })
+            else:
+                people = item.get("artists")
+                artists = [
+                    str(artist.get("name")) for artist in people
+                    if isinstance(artist, dict) and artist.get("name")
+                ] if isinstance(people, list) else []
+                album = item.get("album")
+                out.append({
+                    "id": ident, "name": name, "artists": ", ".join(artists),
+                    "album": str(album.get("name") or "") if isinstance(album, dict) else "",
+                    "duration_ms": int(item.get("duration") or 0),
+                })
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if len(out) == limit:
+            break
+    if rows and not out:
+        raise _NcmSearchError("invalid_result")
+    return out
+
+
+def _netease_search_route(route: str, payload: bytes, kind: str, limit: int) -> list[dict]:
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        if route == "direct" else urllib.request.build_opener()
+    )
+    request = urllib.request.Request(_NCM_SEARCH_URL, data=payload, headers=_NCM_HEADERS)
+    with opener.open(request, timeout=_NCM_SOCKET_TIMEOUT) as response:
+        raw = response.read(_NCM_SEARCH_BODY_LIMIT + 1)
+    if len(raw) > _NCM_SEARCH_BODY_LIMIT:
+        raise _NcmSearchError("oversized_response")
+    try:
+        data = json.loads(raw)
+    except (UnicodeError, ValueError) as exc:
+        raise _NcmSearchError("invalid_response") from exc
+    return _netease_search_rows(data, kind, limit)
+
+
+def _netease_search_failure(exc: Exception) -> str:
+    if isinstance(exc, _NcmSearchError):
+        return str(exc)
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"http_{exc.code}"
+    if isinstance(exc, TimeoutError) or (
+        isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError)
+    ):
+        return "timeout"
+    if isinstance(exc, (urllib.error.URLError, OSError)):
+        return "connection_error"
+    return "request_error"
+
+
 def search_netease(query: str, *, kind: str = "song", limit: int = 5) -> dict:
-    """Search NetEase Cloud Music catalog for songs or playlists."""
+    """Search using the existing unauthenticated endpoint, with a bounded fallback."""
     q = (query or "").strip()
     if not q:
         raise ValueError("query is required for search")
+    kind = "playlist" if kind == "playlist" else "song"
     limit = max(1, min(10, int(limit or 5)))
     search_type = "1000" if kind == "playlist" else "1"
-    payload = urllib.parse.urlencode({"s": q, "type": search_type, "offset": "0", "limit": str(limit)}).encode("utf-8")
+    payload = urllib.parse.urlencode(
+        {"s": q, "type": search_type, "offset": "0", "limit": str(limit)}
+    ).encode("utf-8")
+    started = time.monotonic()
+    deadline = started + _NCM_SEARCH_DEADLINE
+    hedge_at = started + min(_NCM_SEARCH_HEDGE, _NCM_SEARCH_DEADLINE)
+    replies: queue.Queue = queue.Queue()
+    running: set[str] = set()
+    failures: dict[str, str] = {}
+    slot_gate = _NCM_SEARCH_SLOTS
 
-    last_err = None
-    endpoints = (
-        _NCM_SEARCH_URL,
-        "https://music.163.com/api/cloudsearch/pc",
-    )
-    for url in endpoints:
-        for direct in (True, False):
+    def start(route: str) -> None:
+        if not slot_gate.acquire(blocking=False):
+            failures[route] = "busy"
+            return
+
+        def worker() -> None:
             try:
-                opener = (
-                    urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                    if direct
-                    else urllib.request.build_opener()
-                )
-                req = urllib.request.Request(url, data=payload, headers=_NCM_HEADERS)
-                with opener.open(req, timeout=6) as resp:
-                    body = json.loads(resp.read().decode("utf-8", errors="replace"))
-                result = body.get("result") or {}
-                if kind == "playlist":
-                    playlists = []
-                    for pl in (result.get("playlists") or [])[:limit]:
-                        playlists.append({
-                            "id": str(pl.get("id", "")),
-                            "name": str(pl.get("name", "")),
-                            "creator": str((pl.get("creator") or {}).get("nickname", "")),
-                            "track_count": int(pl.get("trackCount") or 0),
-                        })
-                    return {"status": "ok", "kind": "playlist", "query": q, "results": playlists}
-                songs = []
-                for s in (result.get("songs") or [])[:limit]:
-                    ar_list = s.get("artists") or s.get("ar") or []
-                    artists = [a.get("name", "") for a in ar_list if isinstance(a, dict) and a.get("name")]
-                    al_obj = s.get("album") or s.get("al") or {}
-                    songs.append({
-                        "id": str(s.get("id", "")),
-                        "name": str(s.get("name", "")),
-                        "artists": ", ".join(artists),
-                        "album": str(al_obj.get("name", "")) if isinstance(al_obj, dict) else "",
-                        "duration_ms": int(s.get("duration") or s.get("dt") or 0),
-                    })
-                return {"status": "ok", "kind": "song", "query": q, "results": songs}
+                rows = _netease_search_route(route, payload, kind, limit)
+                replies.put((route, rows, None))
             except Exception as exc:
-                last_err = exc
-    return {"status": "error", "message": f"网易云搜索失败: {last_err}", "query": q, "results": []}
+                replies.put((route, None, _netease_search_failure(exc)))
+            finally:
+                slot_gate.release()
+
+        try:
+            threading.Thread(target=worker, name=f"hakimi-ncm-search-{route}", daemon=True).start()
+        except RuntimeError:
+            slot_gate.release()
+            failures[route] = "busy"
+        else:
+            running.add(route)
+
+    def success(rows: list[dict]) -> dict:
+        return {"status": "ok", "kind": kind, "query": q, "results": rows}
+
+    start("direct")
+    fallback_started = False
+    confirmed_empty = False
+    while True:
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        if not fallback_started and (not running or now >= hedge_at):
+            # Give direct HTTPS a short head start, but don't wait through its
+            # entire socket timeout before trying the existing system route.
+            start("system")
+            fallback_started = True
+        if not running:
+            break
+        wake = deadline if fallback_started else min(deadline, hedge_at)
+        try:
+            route, rows, failure = replies.get(timeout=max(0.0, wake - time.monotonic()))
+        except queue.Empty:
+            continue
+        running.discard(route)
+        if failure is not None:
+            failures[route] = failure
+        elif rows:
+            return success(rows)
+        else:
+            confirmed_empty = True
+
+    if confirmed_empty:
+        return success([])
+    for route in running:
+        failures[route] = "deadline"
+    values = set(failures.values())
+    code = "search_timeout" if values.intersection({"timeout", "deadline"}) else "search_unavailable"
+    if values == {"busy"}:
+        code = "search_busy"
+    logging.warning("NetEase search unavailable (%s, direct=%s, system=%s, elapsed_ms=%d)",
+                    code, failures.get("direct", "n/a"), failures.get("system", "n/a"),
+                    round((time.monotonic() - started) * 1000))
+    return {
+        "status": "error", "kind": kind, "query": q, "results": [], "error_code": code,
+        "message": "网易云搜索服务暂时没有正常返回，请稍后重试",
+    }
 
 
 def _get_exstyle(hwnd: int) -> int:
@@ -1004,6 +1138,11 @@ def control_music(
             if not (query or "").strip():
                 raise ValueError(f"query or target_id is required for {act}")
             found = search_netease(query or "", kind=item_type, limit=limit or 5)
+            if found.get("status") != "ok":
+                return {
+                    "status": "error", "action": act, "query": query, "error_code": found.get("error_code", "search_unavailable"),
+                    "message": "点歌未发出：网易云搜索暂时失败，请稍后重试",
+                }
             results = found.get("results") or []
             if not results:
                 return {"status": "not_found", "action": act, "query": query, "message": "网易云没搜到匹配的曲目/歌单"}
