@@ -36,7 +36,7 @@ DEFAULTS = dict(
     accessories_mode='auto',
     radial_menu=True,
     ball_physics=True,
-    # Dual-mode backend settings (Public External Edition)
+    # Dual-mode backend settings
     backend_mode='api',
     api_provider='openai',
     api_base_url='https://api.openai.com/v1',

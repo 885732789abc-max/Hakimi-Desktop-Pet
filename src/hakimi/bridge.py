@@ -225,7 +225,7 @@ class DesktopConversationBridge(QObject):
             ok, detail = self.llm.is_configured()
             if not ok:
                 return ChatState.DISCONNECTED, detail
-            if self._api_busy or self.pending:
+            if self._api_busy:
                 return ChatState.GENERATING, "哈基米正在思考回复喵…"
             return ChatState.IDLE, detail
         if not self.host:

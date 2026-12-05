@@ -365,40 +365,47 @@ def search_netease(query: str, *, kind: str = "song", limit: int = 5) -> dict:
     payload = urllib.parse.urlencode({"s": q, "type": search_type, "offset": "0", "limit": str(limit)}).encode("utf-8")
 
     last_err = None
-    for direct in (True, False):
-        try:
-            opener = (
-                urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                if direct
-                else urllib.request.build_opener()
-            )
-            req = urllib.request.Request(_NCM_SEARCH_URL, data=payload, headers=_NCM_HEADERS)
-            with opener.open(req, timeout=6) as resp:
-                body = json.loads(resp.read().decode("utf-8", errors="replace"))
-            result = body.get("result") or {}
-            if kind == "playlist":
-                playlists = []
-                for pl in (result.get("playlists") or [])[:limit]:
-                    playlists.append({
-                        "id": str(pl.get("id", "")),
-                        "name": str(pl.get("name", "")),
-                        "creator": str((pl.get("creator") or {}).get("nickname", "")),
-                        "track_count": int(pl.get("trackCount") or 0),
+    endpoints = (
+        _NCM_SEARCH_URL,
+        "https://music.163.com/api/cloudsearch/pc",
+    )
+    for url in endpoints:
+        for direct in (True, False):
+            try:
+                opener = (
+                    urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    if direct
+                    else urllib.request.build_opener()
+                )
+                req = urllib.request.Request(url, data=payload, headers=_NCM_HEADERS)
+                with opener.open(req, timeout=6) as resp:
+                    body = json.loads(resp.read().decode("utf-8", errors="replace"))
+                result = body.get("result") or {}
+                if kind == "playlist":
+                    playlists = []
+                    for pl in (result.get("playlists") or [])[:limit]:
+                        playlists.append({
+                            "id": str(pl.get("id", "")),
+                            "name": str(pl.get("name", "")),
+                            "creator": str((pl.get("creator") or {}).get("nickname", "")),
+                            "track_count": int(pl.get("trackCount") or 0),
+                        })
+                    return {"status": "ok", "kind": "playlist", "query": q, "results": playlists}
+                songs = []
+                for s in (result.get("songs") or [])[:limit]:
+                    ar_list = s.get("artists") or s.get("ar") or []
+                    artists = [a.get("name", "") for a in ar_list if isinstance(a, dict) and a.get("name")]
+                    al_obj = s.get("album") or s.get("al") or {}
+                    songs.append({
+                        "id": str(s.get("id", "")),
+                        "name": str(s.get("name", "")),
+                        "artists": ", ".join(artists),
+                        "album": str(al_obj.get("name", "")) if isinstance(al_obj, dict) else "",
+                        "duration_ms": int(s.get("duration") or s.get("dt") or 0),
                     })
-                return {"status": "ok", "kind": "playlist", "query": q, "results": playlists}
-            songs = []
-            for s in (result.get("songs") or [])[:limit]:
-                artists = [a.get("name", "") for a in (s.get("artists") or []) if isinstance(a, dict) and a.get("name")]
-                songs.append({
-                    "id": str(s.get("id", "")),
-                    "name": str(s.get("name", "")),
-                    "artists": ", ".join(artists),
-                    "album": str((s.get("album") or {}).get("name", "")),
-                    "duration_ms": int(s.get("duration") or 0),
-                })
-            return {"status": "ok", "kind": "song", "query": q, "results": songs}
-        except Exception as exc:
-            last_err = exc
+                return {"status": "ok", "kind": "song", "query": q, "results": songs}
+            except Exception as exc:
+                last_err = exc
     return {"status": "error", "message": f"网易云搜索失败: {last_err}", "query": q, "results": []}
 
 

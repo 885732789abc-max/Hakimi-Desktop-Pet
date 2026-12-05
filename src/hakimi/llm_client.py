@@ -203,10 +203,11 @@ class LLMClient:
         timeout = int(self.config["api_timeout"] or 60)
 
         if image:
+            mime = "image/png" if image[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
             b64 = base64.b64encode(image).decode("ascii")
             user_content = [
                 {"type": "text", "text": user_text},
-                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
             ]
         else:
             user_content = user_text
@@ -261,7 +262,13 @@ class LLMClient:
                     })
                 continue
 
-            reply_text = str(assistant_msg.get("content") or "").strip()
+            raw_content = assistant_msg.get("content")
+            if isinstance(raw_content, list):
+                reply_text = "".join(
+                    str(part.get("text") or "") for part in raw_content if isinstance(part, dict)
+                ).strip()
+            else:
+                reply_text = str(raw_content or "").strip()
             break
 
         if not reply_text:

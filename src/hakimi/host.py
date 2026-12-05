@@ -123,6 +123,45 @@ def _close_hidden_window():
         pass
 
 
+def _discover_and_mark_browser_hwnd(target_pid: int | None = None) -> int:
+    """Locate the managed Gemini Chrome/Edge window, mark it with WINDOW_MARK, and persist HWND_FILE."""
+    if sys.platform != "win32":
+        return 0
+    user32 = ctypes.windll.user32
+    found: list[int] = []
+    WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def _cb(hwnd, _lparam):
+        cls_buf = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, cls_buf, 64)
+        if cls_buf.value != "Chrome_WidgetWin_1":
+            return True
+        pid = ctypes.c_ulong(0)
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        title_buf = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, title_buf, 256)
+        title = title_buf.value or ""
+        if (target_pid and pid.value == target_pid and title) or ("Gemini" in title and pid.value != os.getpid()):
+            found.append(int(hwnd))
+            return False
+        return True
+
+    user32.EnumWindows(WNDENUMPROC(_cb), 0)
+    if not found:
+        return 0
+    hwnd = found[0]
+    set_prop = user32.SetPropW
+    set_prop.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_void_p]
+    set_prop.restype = ctypes.c_bool
+    set_prop(ctypes.c_void_p(hwnd), WINDOW_MARK, ctypes.c_void_p(1))
+    try:
+        HWND_FILE.parent.mkdir(parents=True, exist_ok=True)
+        HWND_FILE.write_text(str(hwnd), encoding="utf-8")
+    except OSError:
+        pass
+    return hwnd
+
+
 class ControlServer(Server):
     def __init__(self, host):
         from http.server import ThreadingHTTPServer
@@ -385,7 +424,12 @@ class Host:
     def poll(self):
         with self.lock:
             launching = self.launcher is not None and self.launcher.poll() is None
-            if self.show_when_ready and not launching and _set_hidden_window_visible(True):
+            if not _read_hidden_hwnd() and (launching or self.browser_tab is not None):
+                pid = self.launcher.pid if self.launcher is not None else None
+                discovered = _discover_and_mark_browser_hwnd(pid)
+                if discovered and self.parked and not self.show_when_ready:
+                    _set_hidden_window_visible(False)
+            if self.show_when_ready and _set_hidden_window_visible(True):
                 self.show_when_ready = False
                 self.parked = False
             now = time.monotonic()
