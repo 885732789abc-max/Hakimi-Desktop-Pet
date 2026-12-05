@@ -62,9 +62,9 @@ class RenderTest(unittest.TestCase):
             w.apply_settings()
             w.timer.stop()
             for name, mode, xy in [
-                ("idle", "normal", (.515, .265)), ("sleep", "normal", (.515, .265)),
-                ("music", "normal", (.515, .265)), ("drag", "drag", (.510, .147)),
-                ("drag", "ball", (.510, .147))]:
+                ("idle", "normal", (.550, .348)), ("sleep", "normal", (.550, .348)),
+                ("music", "normal", (.550, .348)), ("drag", "drag", (.525, .185)),
+                ("drag", "ball", (.525, .185))]:
                 with self.subTest(scale=scale, mode=mode, name=name):
                     w._set_ball_pad(False)
                     w._set_drag_tall(False)
@@ -141,7 +141,7 @@ class RenderTest(unittest.TestCase):
     def test_bad_custom_anchors_use_default(self):
         for spec in [{"default": ["bad", 0, 1]}, {"default": [9, .3, .6]}, None]:
             with patch.dict(self.widget.pack.manifest, {"sleepcap_anchors": spec}):
-                self.assertEqual(pet.sleepcap_anchor(self.widget.pack, "x"), (.515, .265, .69))
+                self.assertEqual(pet.sleepcap_anchor(self.widget.pack, "x"), (.550, .348, .72))
 
 
 if __name__ == "__main__":

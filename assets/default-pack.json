@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "default",
   "sleepcap_anchors": {
-    "default": [0.515, 0.265, 0.69],
-    "cat-drag.png": [0.510, 0.147, 0.37]
+    "default": [0.550, 0.348, 0.72],
+    "cat-drag.png": [0.525, 0.185, 0.42]
   },
   "name": "哈基米 · 反重力原版猫猫",
   "actions": {

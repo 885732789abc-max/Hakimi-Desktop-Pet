@@ -294,7 +294,7 @@ def damped_spring(value, velocity, target, stiffness, damping, dt):
 def sleepcap_anchor(pack, frame_name):
     # Unit coordinates: where the middle of the brim touches this pose's crown,
     # and the width of the whole accessory PNG relative to the source sprite.
-    fallback = (.515, .265, .69)
+    fallback = (.550, .348, .72)
     anchors = pack.manifest.get('sleepcap_anchors', {})
     if not isinstance(anchors, dict):
         return fallback
