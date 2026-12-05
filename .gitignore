@@ -28,3 +28,7 @@ settings.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Local promo drafts (not part of open-source repo)
+bilibili_promo/
+discord_promo/
