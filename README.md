@@ -24,7 +24,7 @@
 
 所有配置、API Key 与聊天记录**保存于本机**。哈基米在等主人领养喵！
 
-**🐾 Windows 10/11 x64 绿色版**：[下载 ZIP](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/download/v1.0.0/Hakimi-Desktop-Pet-v1.0.0-win64.zip) · [v1.0.0 发布页](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/tag/v1.0.0)
+**🐾 Windows 10/11 x64 绿色版**：[下载 ZIP](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/download/v1.1.0/Hakimi-Desktop-Pet-v1.1.0-win64.zip) · [v1.1.0 发布页](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/tag/v1.1.0)
 
 解压完整目录，双击 `HakimiCompanion.exe` 即可启动，无需安装 Python。
 
@@ -36,6 +36,7 @@
   <img src="docs/images/features-overview.png" alt="哈基米桌宠核心玩法一览" width="100%" />
 </p>
 
+- **🎭 5 套一键切换人格模式**：默认自然亲切的 **普通模式**，还内置 **哈气模式（臭屁损友爆杀）**、**温柔妈妈模式（宠溺包容哄哄）**、**极其模式（戏剧八股满载）**、**夸夸模式（超级情感彩虹屁）**；右键猫猫或聊天输入框即可一键切换并触发专属特效预览，也可通过 `data/style-rule-extra.txt` 叠加自定义规矩！
 - **🐾 灵动桌面陪伴、5 款头顶小配饰 & 抛球弹跳物理**：自然眨眼、呼吸微动、摸头交互，内置 **星月小睡帽、星芒小皇冠、星夜画家贝雷帽、粉紫星芒蝴蝶结、星芒小芽芽** 5 款可切换头顶配饰（深夜/睡觉可自动戴睡帽）；开启抛球物理后，直接拎起猫猫往屏幕角落一甩，就能在边框真实弹跳翻滚！全屏打游戏时自动贴底不挡视野，还支持鼠标穿透与老板键。
 - **🎵 网易云音乐零侵入控制（开箱即用！）**：不改客户端、不注内存，纯 Windows 原生 SMTC + Core Audio 独立音频会话 + `orpheus://` 协议实现。支持：
   - 右键托盘 / 桌面伴听胶囊一键播放、暂停、切歌、搜歌点播、**只调网易云独立音量（不影响游戏和系统声音！）**；

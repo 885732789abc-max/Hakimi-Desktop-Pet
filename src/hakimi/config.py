@@ -7,6 +7,8 @@ import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from .personas import DEFAULT_PERSONA, normalize_persona
+
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[2]))
 HOME = Path(sys.executable).parent if getattr(sys, 'frozen', False) else ROOT
 DATA = HOME / 'data'
@@ -30,6 +32,7 @@ DEFAULTS = dict(
     reduced_motion=False,
     spontaneous_actions=True,
     bubble_skin='aurora',
+    persona_mode=DEFAULT_PERSONA,
     emotion_effects=True,
     hover_chat=False,
     ambient_visuals=True,
@@ -95,6 +98,7 @@ class Config:
             self.values['bubble_skin'] = 'aurora'
         if self.values.get('backend_mode') not in ('api', 'gemini_mcp'):
             self.values['backend_mode'] = 'api'
+        self.values['persona_mode'] = normalize_persona(self.values.get('persona_mode'))
         self.values['emotion_effects'] = bool(self.values.get('emotion_effects', True))
         self.values['hover_chat'] = bool(self.values.get('hover_chat', False))
         self.values['ambient_visuals'] = bool(self.values.get('ambient_visuals', True))

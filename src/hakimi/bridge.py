@@ -36,7 +36,7 @@ class DesktopConversationBridge(QObject):
     def __init__(self, config):
         super().__init__()
         self.config = config
-        self.mailbox = Mailbox(DATA / "mailbox.sqlite3")
+        self.mailbox = Mailbox(DATA / "mailbox.sqlite3", get_persona=lambda: self.config["persona_mode"])
         self.llm = LLMClient(config, self.mailbox.style_rule)
         self.server = None
         self.host = None

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication,QFileDialog,QSystemTrayIcon,QMessageB
 from .config import Config,ROOT,DATA,DEFAULT_AUTO_SCREEN_PROMPT,setup_logging
 from .bridge import DesktopConversationBridge
 from .music import get_playback_status, set_custom_cloudmusic_exe
+from .personas import sync_style_rule_file
 from .pet import Pet
 from .platform_win import Hotkeys,monitor_rects,capture_screen_fast
 from .ui import ChatPanel,Settings,ScreenshotPrompt,capture_screen
@@ -36,7 +37,9 @@ class Application:
         self.pet=Pet(self.config,self.bridge)
         self.settings=Settings(self.config,self.bridge)
         self.chat=ChatPanel(self.bridge,self.show_settings)
+        self.chat.pet=self.pet
         self.chat.apply_skin(self.config['bubble_skin'])
+        self.chat.apply_persona(self.config['persona_mode'])
         self.music_capsule=MusicCapsule()
         self.music_capsule.apply_skin(self.config['bubble_skin'])
         self.music_capsule.music_action_requested.connect(self.pet.run_music_action)
@@ -47,6 +50,7 @@ class Application:
         self.pet.last_reply_requested.connect(self.replay_reply)
         self.pet.bubble_preview_requested.connect(lambda txt: self.chat.preview(txt, self.pet))
         self.pet.skin_changed.connect(self.on_skin_changed)
+        self.pet.persona_changed.connect(self.on_persona_changed)
         self.bridge.skin_change_requested.connect(self.pet.set_bubble_skin)
         self.bridge.mood_delta_requested.connect(self.pet.adjust_mood)
         self.pet.auto_screen_changed.connect(self.on_auto_screen_changed)
@@ -255,11 +259,17 @@ class Application:
         self.tray.setContextMenu(self.pet.menu())
         if self.chat.answers.isVisible() and self.chat.answers.raw:
             self.chat.preview(self.chat.answers.raw,self.pet)
+    def on_persona_changed(self,mode):
+        sync_style_rule_file(DATA/'style-rule.txt',mode)
+        self.chat.apply_persona(mode)
+        self.tray.setContextMenu(self.pet.menu())
     def apply(self):
         set_custom_cloudmusic_exe(self.config['cloudmusic_exe'])
         self.bridge.reload_backend()
         self.pet.apply_settings();self.configure_hotkeys()
         self.chat.apply_skin(self.config['bubble_skin'])
+        self.chat.apply_persona(self.config['persona_mode'])
+        sync_style_rule_file(DATA/'style-rule.txt',self.config['persona_mode'])
         self.music_capsule.apply_skin(self.config['bubble_skin'])
         self.sync_auto_screen_timer()
         self.tray.setContextMenu(self.pet.menu())

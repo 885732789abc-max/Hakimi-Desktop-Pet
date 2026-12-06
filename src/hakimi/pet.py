@@ -13,10 +13,11 @@ from PySide6.QtCore import QPoint,QPointF,QRect,QRectF,Qt,QTimer,Signal,QEasingC
 from PySide6.QtGui import QPainter,QPixmap,QCursor,QRegion,QImage,QColor,QFont,QRadialGradient
 from PySide6.QtWidgets import QApplication,QWidget,QMenu,QInputDialog
 
-from .config import ROOT
+from .config import DATA, ROOT
 from .animation import AssetPack,AnimationPlayer,Emotion
 from .behavior import CompanionBehavior,reaction_pose
 from .music import control_music
+from .personas import PERSONAS, get_persona, normalize_persona, sync_style_rule_file
 from .platform_win import (click_through,platforms,window_rect,available_memory_mb,
                            input_idle_seconds,neighbor_pet_rect,is_screen_fullscreen)
 from .sound import DuckSound
@@ -355,6 +356,7 @@ class Pet(QWidget):
     last_reply_requested=Signal()
     bubble_preview_requested=Signal(str)
     skin_changed=Signal(str)
+    persona_changed=Signal(str)
     auto_screen_changed=Signal()
     auto_screen_now_requested=Signal()
     music_action_done=Signal(str)
@@ -1460,6 +1462,18 @@ class Pet(QWidget):
         self.config.save()
         self.skin_changed.emit(skin)
 
+    def set_persona_mode(self,mode,*,preview=True):
+        key=normalize_persona(mode)
+        self.config['persona_mode']=key
+        self.config.save()
+        sync_style_rule_file(DATA/'style-rule.txt',key)
+        self.persona_changed.emit(key)
+        p=get_persona(key)
+        if self.config.values.get('emotion_effects',True):
+            self.fx.burst_fx(p.preview_fx,float(self.width()),float(self.height()),time.monotonic())
+        if preview:
+            self.bubble_preview_requested.emit(p.switch_preview)
+
     def toggle_auto_screen_read(self,checked=None):
         self.config['auto_screen_read']=not bool(self.config['auto_screen_read']) if checked is None else bool(checked)
         self.config.save()
@@ -1509,6 +1523,14 @@ class Pet(QWidget):
         shortcut=self.config['hotkey_screenshot']
         text='截屏请哈基米评论' + (f'\t{shortcut}' if shortcut else '')
         menu.addAction(text,self.screenshot_requested.emit)
+        cur_persona=get_persona(self.config.values.get('persona_mode','normal'))
+        persona_menu=menu.addMenu(f'🎭 人格模式：{cur_persona.name}')
+        for p in PERSONAS:
+            pact=persona_menu.addAction(p.menu_label)
+            pact.setCheckable(True)
+            pact.setChecked(p.key==cur_persona.key)
+            pact.setToolTip(p.description)
+            pact.triggered.connect(lambda checked=False,k=p.key:self.set_persona_mode(k))
         auto_on=bool(self.config['auto_screen_read'])
         auto_sec=max(15,min(3600,int(self.config['auto_screen_interval'])))
         auto_title=f'自动读屏幕：开（{auto_sec}秒）' if auto_on else f'自动读屏幕：关（{auto_sec}秒）'

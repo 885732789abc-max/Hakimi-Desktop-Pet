@@ -23,6 +23,7 @@ from .bridge import ChatState
 from .emotes import load_emote_image, render_markdown_with_emotes, strip_emote_tags
 from .ingress import effective_mcp_endpoint, local_mcp_endpoint
 from .llm_client import API_PRESETS, test_api_connection
+from .personas import PERSONAS, PERSONA_OPTIONS, get_persona
 from .platform_win import startup
 from .plugins import import_pack
 from .theme import (BUBBLE_SKINS, BUBBLE_SKIN_KEYS, CHAT_DOCK_STYLES, AURORA_THEMES, BubbleTheme, parse_reply_directives,
@@ -119,7 +120,7 @@ class ChatPanel(QDialog):
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status)
         self.input = ChatInput()
-        self.input.setPlaceholderText('master，说点什么喵……')
+        self.input.setPlaceholderText('主人，说点什么喵……')
         self.input.submitted.connect(self.send)
         layout.addWidget(self.input, 1)
         self.send_button = QPushButton('↑')
@@ -129,10 +130,20 @@ class ChatPanel(QDialog):
         self.send_button.clicked.connect(self.send)
         layout.addWidget(self.send_button)
         self.input.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.persona_mode = 'normal'
 
         def input_menu(point):
             menu = self.input.createStandardContextMenu()
             menu.addSeparator()
+            if self.pet is not None and hasattr(self.pet, 'set_persona_mode'):
+                p_cur = get_persona(self.pet.config['persona_mode'])
+                p_menu = menu.addMenu(f'🎭 人格模式：{p_cur.name}')
+                for p in PERSONAS:
+                    act = p_menu.addAction(p.menu_label)
+                    act.setCheckable(True)
+                    act.setChecked(p.key == p_cur.key)
+                    act.triggered.connect(lambda checked=False, k=p.key: self.pet.set_persona_mode(k))
+                menu.addSeparator()
             if bridge.mode == 'gemini_mcp':
                 menu.addAction('打开 Gemini', bridge.open_conversation)
                 menu.addAction('管理 Gemini 关联应用', bridge.open_connector)
@@ -146,6 +157,12 @@ class ChatPanel(QDialog):
         self.apply_skin(self.skin)
         self.render()
         self.state_changed(bridge.state.value, bridge.detail)
+
+    def apply_persona(self, mode: str):
+        p = get_persona(mode)
+        self.persona_mode = p.key
+        self.input.setPlaceholderText(p.placeholder)
+        self.status.setToolTip(f'当前人格：{p.name}\n{self.bridge.detail}')
 
     def apply_skin(self, skin: str):
         self.skin = skin if skin in BUBBLE_SKIN_KEYS else 'aurora'
@@ -947,6 +964,14 @@ class Settings(QDialog):
         import_button = QPushButton('导入动作皮肤 ZIP')
         import_button.clicked.connect(self.import_skin)
         forms['动画'].addRow(import_button)
+        self.combo(forms['互动'], 'persona_mode', '人格模式', PERSONA_OPTIONS)
+        self.persona_desc = QLabel(get_persona(self.config['persona_mode']).description)
+        self.persona_desc.setObjectName('subtitle')
+        self.persona_desc.setWordWrap(True)
+        forms['互动'].addRow('', self.persona_desc)
+        self.controls['persona_mode'].currentIndexChanged.connect(
+            lambda _idx: self.persona_desc.setText(get_persona(self.controls['persona_mode'].currentData()).description)
+        )
         self.combo(forms['互动'], 'mode', '活动模式', [('free', '自由停放（可随意拖动）'), ('fixed', '固定右下角'), ('follow', '跟随鼠标'), ('roam', '自由漫游')])
         for key, label in [('gravity', '拖放后自然落下'), ('window_standing', '停在普通窗口顶部'), ('click_through', '鼠标穿透'), ('topmost', '置顶'), ('quiet', '安静模式')]:
             self.check(forms['互动'], key, label)
