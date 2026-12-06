@@ -291,6 +291,36 @@ def damped_spring(value, velocity, target, stiffness, damping, dt):
             decay * (velocity*c - (half*velocity + stiffness*offset)*sn/omega))
 
 
+HAKIMI_ACCESSORY_MENU = (
+    ('auto', '自动（深夜/睡觉戴睡帽）'),
+    ('sleepcap', '常戴星月小睡帽'),
+    ('crown', '常戴星芒小皇冠'),
+    ('beret', '常戴星夜画家贝雷帽'),
+    ('bow', '常戴粉紫星芒蝴蝶结'),
+    ('sprout', '常戴星芒小芽芽'),
+    ('off', '关闭配饰'),
+)
+HAKIMI_ACCESSORY_KEYS = ('sleepcap', 'crown', 'beret', 'bow', 'sprout')
+DEFAULT_ACCESSORY_SPECS = {
+    'sleepcap': {'brim_x': 0.44, 'brim_y': 0.71, 'top_y': 0.27, 'width_scale': 1.00, 'dx': 0.00, 'dy': 0.00},
+    'crown':    {'brim_x': 0.50, 'brim_y': 0.87, 'top_y': 0.45, 'width_scale': 0.44, 'dx': -0.01, 'dy': -0.070},
+    'beret':    {'brim_x': 0.50, 'brim_y': 0.83, 'top_y': 0.40, 'width_scale': 0.72, 'dx': -0.01, 'dy': -0.018},
+    'bow':      {'brim_x': 0.50, 'brim_y': 0.60, 'top_y': 0.28, 'width_scale': 0.52, 'dx': -0.01, 'dy': -0.088},
+    'sprout':   {'brim_x': 0.45, 'brim_y': 0.87, 'top_y': 0.23, 'width_scale': 0.34, 'dx': -0.01, 'dy': -0.083},
+}
+
+
+def accessory_spec(pack, acc_name):
+    base = dict(DEFAULT_ACCESSORY_SPECS.get(acc_name, DEFAULT_ACCESSORY_SPECS['sleepcap']))
+    custom = pack.manifest.get('accessory_specs', {}) if hasattr(pack, 'manifest') else {}
+    if isinstance(custom, dict) and isinstance(custom.get(acc_name), dict):
+        for k in ('brim_x', 'brim_y', 'top_y', 'width_scale', 'dx', 'dy'):
+            v = custom[acc_name].get(k)
+            if isinstance(v, (int, float)) and math.isfinite(v):
+                base[k] = float(v)
+    return base
+
+
 def sleepcap_anchor(pack, frame_name):
     # Unit coordinates: where the middle of the brim touches this pose's crown,
     # and the width of the whole accessory PNG relative to the source sprite.
@@ -399,12 +429,14 @@ class Pet(QWidget):
         bridge.state_changed.connect(self.chat_state)
 
     def apply_settings(self,initial=False):
+        if self._drag_tall:
+            self._set_drag_tall(False)
+        if self._ball_pad:
+            self._set_ball_pad(False)
         old_bottom=self.y()+self.height()
         size=max(160,min(540,round(252*self.config['scale'])))
         self._base_size=QSize(size,round(size*.84))
-        self._drag_tall=False;self._drag_pad_x=0
         self.ball_active=False;self.throw_angle=0.0;self.throw_spin=0.0
-        self._ball_pad=False;self._ball_pad_x=0;self._ball_pad_y=0
         self.resize(self._base_size)
         self._scaled_cache.clear()
         self._scaled_cache_bytes=0
@@ -595,8 +627,8 @@ class Pet(QWidget):
         mode=self.config.values.get('accessories_mode','auto')
         if mode=='off':
             return None
-        if mode=='sleepcap':
-            return 'sleepcap'
+        if mode in HAKIMI_ACCESSORY_KEYS:
+            return mode
         # auto: 睡觉/困倦或深夜 23:00-06:00 自动戴上星月小睡帽（听歌切专属耳机立绘时不叠睡帽）
         if self.player.action.name=='music':
             return None
@@ -704,23 +736,29 @@ class Pet(QWidget):
         acc_name=self._active_accessory()
         acc=self._load_accessory(acc_name) if acc_name else None
         anchor_x,anchor_y,acc_width=sleepcap_anchor(self.pack,frame_name)
+        spec=accessory_spec(self.pack,acc_name) if acc else None
         fw,fh=frame.width(),frame.height()
-        # acc-sleepcap has a large transparent border. Register its actual
-        # white brim (44%, 71%), not its transparent top-left corner.
+        # Register each accessory's visible brim/base rather than transparent top-left.
         acc_aspect=acc.height()/acc.width() if acc else 1
-        headroom=(max(0, (.71-.27)*acc_width*fw*acc_aspect/fh-anchor_y+.025)
-                  if acc else 0)
-        if self._ball_pad or (self._drag_tall and self.player.action.name=='drag'):
-            base_fit=min(self._base_size.width()*ART_FIT/fw,self._base_size.height()/fh)
-            tall_h=round(self._base_size.width()*1.52) if self._ball_pad else self.height()
+        eff_acc_width=acc_width*spec['width_scale'] if spec else acc_width
+        scale_ref=acc_width/0.72
+        eff_ax=anchor_x+(spec['dx']*scale_ref if spec else 0.0)
+        eff_ay=anchor_y+(spec['dy']*scale_ref if spec else 0.0)
+        headroom=(max(0, (spec['brim_y']-spec['top_y'])*eff_acc_width*fw*acc_aspect/fh-eff_ay+.025)
+                  if acc and spec else 0)
+        base_w,base_h=self._base_size.width(),self._base_size.height()
+        is_drag_sprite=(frame_name=='cat-drag.png' or self.player.action.name=='drag')
+        if is_drag_sprite and (self._ball_pad or self._drag_tall):
+            base_fit=min(base_w*ART_FIT/fw,base_h/fh)
+            tall_h=round(base_w*1.52)
             fit=min(base_fit*1.68,(tall_h-12)/(fh*(1+headroom)))
             width,height=fw*fit,fh*fit
             top=(-height*(1-headroom)/2 if self._ball_pad
                  else -self.height()+8+height*headroom)
         else:
-            fit=min(self.width()*ART_FIT/fw,self.height()/(fh*(1+headroom)))
+            fit=min(base_w*ART_FIT/fw,base_h/(fh*(1+headroom)))
             width,height=fw*fit,fh*fit
-            top=-height
+            top=(-height*(1-headroom)/2 if self._ball_pad else -height)
         target=QRectF(-width*.5,top,width,height)
         previous=self.player.previous
         mix=self.player.blend(now) if previous is not None else 1
@@ -750,11 +788,12 @@ class Pet(QWidget):
             self.player.previous=None
             sharp=self._sharp_frame(frame,width,height)
             painter.drawPixmap(target,sharp,QRectF(sharp.rect()))
-        if acc:
-            aw=acc_width*width
+        if acc and spec:
+            aw=eff_acc_width*width
             ah=aw*acc_aspect
             sharp_acc=self._sharp_frame(acc,aw,ah)
-            brim=QRectF(target.left()+width*anchor_x-aw*.44,top+height*anchor_y-ah*.71,aw,ah)
+            brim=QRectF(target.left()+width*eff_ax-aw*spec['brim_x'],
+                        top+height*eff_ay-ah*spec['brim_y'],aw,ah)
             painter.drawPixmap(brim,sharp_acc,QRectF(sharp_acc.rect()))
 
     def sprite_transform(self,painter,now):
@@ -833,6 +872,11 @@ class Pet(QWidget):
         return maxy
 
     def dock_bottom_right(self,screen=None):
+        if self._drag_tall:
+            self._set_drag_tall(False)
+        if self._ball_pad:
+            self.ball_active=False;self.throw_angle=0.0;self.throw_spin=0.0
+            self._set_ball_pad(False)
         area=self.screen_area(screen)
         now=time.monotonic()
         if now>=self.next_neighbor_probe:
@@ -868,6 +912,14 @@ class Pet(QWidget):
         if not self.isVisible():
             if self.timer.interval()!=500:self.timer.setInterval(500)
             return
+        if self._drag_tall and not self.dragging:
+            self._set_drag_tall(False)
+        if self._ball_pad and not self.ball_active:
+            self._set_ball_pad(False)
+        if not self._drag_tall and not self._ball_pad and self.size()!=self._base_size:
+            self.resize(self._base_size)
+            self.mask_signature=None
+            self.update_mask()
         fps=int(self.config['fps'])
         if now-self.last_memory>3:
             self.last_memory=now;free=available_memory_mb()
@@ -1173,6 +1225,8 @@ class Pet(QWidget):
         if self.config['spontaneous_actions'] and impact<=650:self.behavior.landed(time.monotonic())
 
     def chat_state(self,state,detail):
+        if self.dragging or self.ball_active:
+            return
         if state in (ChatState.SENDING.value,ChatState.GENERATING.value) and self.player.action.effect=='pose':
             self.player.play('working',0,True)
         elif state==ChatState.COMPLETED.value:self.player.play('happy',1.6)
@@ -1302,6 +1356,11 @@ class Pet(QWidget):
         if event.button()==Qt.MouseButton.LeftButton:
             self.single_timer.stop();self.hold_timer.stop()
             self.pressed=False;self.dragging=False
+            if self._drag_tall:
+                self._set_drag_tall(False)
+            if self.ball_active or self._ball_pad:
+                self.ball_active=False;self.throw_angle=0.0;self.throw_spin=0.0
+                self._set_ball_pad(False)
             self.animate_press(0.0)
             self.bounce_vel+=2.4
             self.wake()
@@ -1322,11 +1381,21 @@ class Pet(QWidget):
         self.update()
 
     def event(self,event):
-        if event.type()==QEvent.Type.UngrabMouse and getattr(self,'pressed',False):
+        etype=event.type()
+        if etype==QEvent.Type.UngrabMouse and (getattr(self,'pressed',False) or getattr(self,'_drag_tall',False)):
             self.pressed=False;self.dragging=False
             self._set_drag_tall(False)
             self.hold_timer.stop()
             self.animate_press(0.0)
+        elif etype==QEvent.Type.Hide:
+            if getattr(self,'pressed',False) or getattr(self,'dragging',False) or getattr(self,'_drag_tall',False):
+                self.pressed=False;self.dragging=False
+                self._set_drag_tall(False)
+                self.hold_timer.stop()
+                self.animate_press(0.0)
+            if getattr(self,'ball_active',False) or getattr(self,'_ball_pad',False):
+                self.ball_active=False;self.throw_angle=0.0;self.throw_spin=0.0
+                self._set_ball_pad(False)
         return super().event(event)
 
     def single_click(self):
@@ -1349,9 +1418,15 @@ class Pet(QWidget):
         self.behavior.performed(action,time.monotonic(),duration)
 
     def wheelEvent(self,event):
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.config['scale']=max(.5,min(2.5,self.config['scale']+(.1 if event.angleDelta().y()>0 else -.1)))
-            self.apply_settings();self.config.save()
+        if not (event.modifiers() & Qt.KeyboardModifier.ControlModifier):
+            return
+        if self.dragging or self.ball_active:
+            return
+        dy=event.angleDelta().y()
+        if not dy:
+            return
+        self.config['scale']=round(max(.5,min(2.5,self.config['scale']+(.1 if dy>0 else -.1))),2)
+        self.apply_settings();self.config.save()
 
     def wake(self):
         self.sleeping=False;self.emotion.last=time.monotonic();self.system_idle=0
@@ -1366,6 +1441,16 @@ class Pet(QWidget):
 
     def recover(self):
         self.config['click_through']=False;self.paused=False
+        self.pressed=False;self.dragging=False
+        if self._drag_tall:
+            self._set_drag_tall(False)
+        if self.ball_active or self._ball_pad:
+            self.ball_active=False;self.throw_angle=0.0;self.throw_spin=0.0
+            self._set_ball_pad(False)
+        if self.size()!=self._base_size:
+            self.resize(self._base_size)
+            self.mask_signature=None
+            self.update_mask()
         self.show();click_through(self,False)
         self.clamp_position();self.place();self.raise_()
 
@@ -1472,7 +1557,7 @@ class Pet(QWidget):
         act_hov.triggered.connect(lambda checked=False:self._toggle_flag('hover_chat',checked))
         acc_menu=feel_menu.addMenu('头顶小配饰')
         cur_acc=self.config.values.get('accessories_mode','auto')
-        for akey,alabel in [('auto','自动（深夜/睡觉戴睡帽）'),('sleepcap','常戴星月小睡帽'),('off','关闭配饰')]:
+        for akey,alabel in HAKIMI_ACCESSORY_MENU:
             aact=acc_menu.addAction(alabel);aact.setCheckable(True);aact.setChecked(cur_acc==akey)
             aact.triggered.connect(lambda checked=False,k=akey:self._set_acc_mode(k))
         previews=menu.addMenu('情绪气泡预览')

@@ -100,7 +100,7 @@ class Config:
         self.values['ambient_visuals'] = bool(self.values.get('ambient_visuals', True))
         self.values['radial_menu'] = bool(self.values.get('radial_menu', True))
         self.values['ball_physics'] = bool(self.values.get('ball_physics', True))
-        if self.values.get('accessories_mode') not in ('auto', 'sleepcap', 'off'):
+        if self.values.get('accessories_mode') not in ('auto', 'sleepcap', 'crown', 'beret', 'bow', 'sprout', 'off'):
             self.values['accessories_mode'] = 'auto'
         self.values['auto_screen_read'] = bool(self.values.get('auto_screen_read', False))
         for k, low, high, default in [

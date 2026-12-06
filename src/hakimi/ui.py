@@ -929,6 +929,15 @@ class Settings(QDialog):
         self.number(forms['形象'], 'scale', '大小', .5, 2.5, .1)
         self.number(forms['形象'], 'opacity', '透明度', .25, 1, .05)
         self.combo(forms['形象'], 'bubble_skin', '气泡主题皮肤', BUBBLE_SKINS)
+        self.combo(forms['形象'], 'accessories_mode', '头顶小配饰', [
+            ('auto', '自动（深夜/睡觉戴睡帽）'),
+            ('sleepcap', '常戴星月小睡帽'),
+            ('crown', '常戴星芒小皇冠'),
+            ('beret', '常戴星夜画家贝雷帽'),
+            ('bow', '常戴粉紫星芒蝴蝶结'),
+            ('sprout', '常戴星芒小芽芽'),
+            ('off', '关闭配饰'),
+        ])
         self.check(forms['形象'], 'emotion_effects', '桌宠情绪微特效（星芒 / 爱心 / Zzz 等）')
         self.number(forms['动画'], 'fps', '帧率', 10, 60, 1, True)
         self.check(forms['动画'], 'reduced_motion', '减少动作幅度')
