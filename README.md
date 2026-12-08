@@ -24,7 +24,7 @@
 
 所有配置、API Key 与聊天记录**保存于本机**。哈基米在等主人领养喵！
 
-**🐾 Windows 10/11 x64 绿色版**：[下载 ZIP](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/download/v1.1.0/Hakimi-Desktop-Pet-v1.1.0-win64.zip) · [v1.1.0 发布页](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/tag/v1.1.0)
+**🐾 Windows 10/11 x64 绿色版**：[下载 ZIP](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/download/v1.2.0/Hakimi-Desktop-Pet-v1.2.0-win64.zip) · [v1.2.0 发布页](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/tag/v1.2.0)
 
 解压完整目录，双击 `HakimiCompanion.exe` 即可启动，无需安装 Python。
 
@@ -36,6 +36,7 @@
   <img src="docs/images/features-overview.png" alt="哈基米桌宠核心玩法一览" width="100%" />
 </p>
 
+- **🏰 独立「特殊模式」技能体系 & 全屏鼠标穿透剧场（v1.2.0 重磅新增！）**：与人格模式完全解耦，内置 **🏰 国运尖塔（万倍降维直播间）**、**🎙️ 顶流直播间（全游戏通用弹幕+盘口+成就）**、**⚔️ 受苦史诗（魂系/高难 Boss 编年史）** 三大剧场技能！搭配 **60 FPS B站多轨滚动/置顶/置底弹幕**、**宣纸/深墨宣纸质感剧情气泡（朱砂印章）**、**红金国运快讯横幅**、**高光/诅咒成就勋章**、**跨轮累加实时仪表**、**直播间盘口投票**、**解说席 NPC 短评** 及 **历史动画一键回放**，全部 100% 鼠标穿透绝不挡打牌和操作！还支持在 `data/special_modes/<模式名>/SKILL.md` 热扩展你自己的专属技能模式，**自接 API 与 Gemini MCP 双模式均原生支持**！
 - **🎭 5 套一键切换人格模式**：默认自然亲切的 **普通模式**，还内置 **哈气模式（臭屁损友爆杀）**、**温柔妈妈模式（宠溺包容哄哄）**、**极其模式（戏剧八股满载）**、**夸夸模式（超级情感彩虹屁）**；右键猫猫或聊天输入框即可一键切换并触发专属特效预览，也可通过 `data/style-rule-extra.txt` 叠加自定义规矩！
 - **🐾 灵动桌面陪伴、5 款头顶小配饰 & 抛球弹跳物理**：自然眨眼、呼吸微动、摸头交互，内置 **星月小睡帽、星芒小皇冠、星夜画家贝雷帽、粉紫星芒蝴蝶结、星芒小芽芽** 5 款可切换头顶配饰（深夜/睡觉可自动戴睡帽）；开启抛球物理后，直接拎起猫猫往屏幕角落一甩，就能在边框真实弹跳翻滚！全屏打游戏时自动贴底不挡视野，还支持鼠标穿透与老板键。
 - **🎵 网易云音乐零侵入控制（开箱即用！）**：不改客户端、不注内存，纯 Windows 原生 SMTC + Core Audio 独立音频会话 + `orpheus://` 协议实现。支持：

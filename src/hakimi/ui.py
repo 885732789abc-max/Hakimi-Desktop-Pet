@@ -24,6 +24,7 @@ from .emotes import load_emote_image, render_markdown_with_emotes, strip_emote_t
 from .ingress import effective_mcp_endpoint, local_mcp_endpoint
 from .llm_client import API_PRESETS, test_api_connection
 from .personas import PERSONAS, PERSONA_OPTIONS, get_persona
+from .special_modes import get_special_mode, special_mode_options
 from .platform_win import startup
 from .plugins import import_pack
 from .theme import (BUBBLE_SKINS, BUBBLE_SKIN_KEYS, CHAT_DOCK_STYLES, AURORA_THEMES, BubbleTheme, parse_reply_directives,
@@ -971,6 +972,14 @@ class Settings(QDialog):
         forms['互动'].addRow('', self.persona_desc)
         self.controls['persona_mode'].currentIndexChanged.connect(
             lambda _idx: self.persona_desc.setText(get_persona(self.controls['persona_mode'].currentData()).description)
+        )
+        self.combo(forms['互动'], 'special_mode', '特殊模式（独立技能）', special_mode_options())
+        self.special_mode_desc = QLabel(get_special_mode(self.config['special_mode']).description)
+        self.special_mode_desc.setObjectName('subtitle')
+        self.special_mode_desc.setWordWrap(True)
+        forms['互动'].addRow('', self.special_mode_desc)
+        self.controls['special_mode'].currentIndexChanged.connect(
+            lambda _idx: self.special_mode_desc.setText(get_special_mode(self.controls['special_mode'].currentData()).description)
         )
         self.combo(forms['互动'], 'mode', '活动模式', [('free', '自由停放（可随意拖动）'), ('fixed', '固定右下角'), ('follow', '跟随鼠标'), ('roam', '自由漫游')])
         for key, label in [('gravity', '拖放后自然落下'), ('window_standing', '停在普通窗口顶部'), ('click_through', '鼠标穿透'), ('topmost', '置顶'), ('quiet', '安静模式')]:

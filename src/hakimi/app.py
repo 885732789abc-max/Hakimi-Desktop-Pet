@@ -17,6 +17,9 @@ from .bridge import DesktopConversationBridge
 from .music import get_playback_status, set_custom_cloudmusic_exe
 from .personas import sync_style_rule_file
 from .pet import Pet
+from .special_modes import DEFAULT_SPECIAL_MODE, get_special_mode, sync_special_mode_file
+from .stage_fx import StageDirector
+from .stage_history import StageHistoryStore
 from .platform_win import Hotkeys,monitor_rects,capture_screen_fast
 from .ui import ChatPanel,Settings,ScreenshotPrompt,capture_screen
 from .plugins import PluginRegistry
@@ -33,8 +36,11 @@ class Application:
     def __init__(self,app):
         self.app=app;self.config=Config()
         set_custom_cloudmusic_exe(self.config['cloudmusic_exe'])
-        self.bridge=DesktopConversationBridge(self.config)
+        self.stage=StageDirector()
+        self.stage_history=StageHistoryStore()
+        self.bridge=DesktopConversationBridge(self.config,on_stage_action=self._dispatch_stage)
         self.pet=Pet(self.config,self.bridge)
+        self.pet.history_provider=lambda: self.stage_history.list_recent(12)
         self.settings=Settings(self.config,self.bridge)
         self.chat=ChatPanel(self.bridge,self.show_settings)
         self.chat.pet=self.pet
@@ -48,9 +54,13 @@ class Application:
         self.pet.settings_requested.connect(self.show_settings)
         self.pet.screenshot_requested.connect(self.show_screenshot)
         self.pet.last_reply_requested.connect(self.replay_reply)
+        self.pet.history_replay_requested.connect(self.replay_history_entry)
         self.pet.bubble_preview_requested.connect(lambda txt: self.chat.preview(txt, self.pet))
         self.pet.skin_changed.connect(self.on_skin_changed)
         self.pet.persona_changed.connect(self.on_persona_changed)
+        self.pet.special_mode_changed.connect(self.on_special_mode_changed)
+        self.pet.stage_clear_requested.connect(lambda: self.stage.dispatch('clear'))
+        self.bridge.history.connect(self._on_bridge_history)
         self.bridge.skin_change_requested.connect(self.pet.set_bubble_skin)
         self.bridge.mood_delta_requested.connect(self.pet.adjust_mood)
         self.pet.auto_screen_changed.connect(self.on_auto_screen_changed)
@@ -94,10 +104,55 @@ class Application:
         self.pet.wake();self.chat.show_near(self.pet)
     def show_settings(self):
         self.settings.show();self.settings.raise_();self.settings.activateWindow()
+    def _dispatch_stage(self, action, payload=None):
+        res = self.stage.dispatch(action, payload)
+        if str(action or '').strip().lower() != 'clear':
+            self.stage_history.record_stage(action, payload or {}, message_id=self.bridge.pending)
+        return res
+
+    def _on_bridge_history(self, messages):
+        self.stage_history.sync_messages(messages)
+
+    def _replay_stage_events(self, events):
+        if not events:
+            return
+        self.stage.dispatch('clear')
+        for ev in events:
+            act = ev.get('action')
+            pl = ev.get('payload')
+            if act and isinstance(pl, dict):
+                try:
+                    self.stage.dispatch(act, pl)
+                except Exception:
+                    logging.debug('Stage replay skipped for %s', act, exc_info=True)
+
+    def _show_history_entry(self, entry):
+        self.pet.recover()
+        self.chat.pet = self.pet
+        events = entry.get('events') or []
+        self._replay_stage_events(events)
+        reply_text = (entry.get('reply_text') or '').strip()
+        if reply_text:
+            self.chat.preview(reply_text, self.pet)
+        elif events:
+            summary = str(entry.get('summary') or '屏幕动画演出')
+            self.chat.preview(f'[喜]正在重放历史动画：{summary}', self.pet)
+
     def replay_reply(self):
+        entries = self.stage_history.list_recent(24)
+        if entries:
+            self._show_history_entry(entries[0])
+            return
         self.pet.recover()
         self.chat.pet=self.pet
         self.chat.render(replay=True)
+
+    def replay_history_entry(self, entry_id: str):
+        entry = self.stage_history.get(entry_id)
+        if entry is not None:
+            self._show_history_entry(entry)
+            return
+        self.replay_reply()
     def show_screenshot(self):
         if self.capture_pending:return
         if self.screenshot_dialog is not None:
@@ -157,9 +212,9 @@ class Application:
         self.tray.setContextMenu(self.pet.menu())
         if self.config['auto_screen_read']:
             sec=int(self.config['auto_screen_interval'])
-            self.chat.preview(f'[喜]自动读屏已开启，每 {sec} 秒给 master 整一句黑话锐评喵~',self.pet)
+            self.chat.preview(f'[喜]自动读屏已开启，每 {sec} 秒给主人整一句黑话锐评喵~',self.pet)
         else:
-            self.chat.preview('[暖]自动读屏已关闭，猫猫安静陪着 master 喵。',self.pet)
+            self.chat.preview('[暖]自动读屏已关闭，猫猫安静陪着主人喵。',self.pet)
     def trigger_auto_screen_read(self,manual=False):
         if not manual and not self.config['auto_screen_read']:
             self.auto_screen_timer.stop()
@@ -217,8 +272,12 @@ class Application:
             if manual:
                 self.chat.preview('[委屈]这块屏幕暂时抓不到喵……',self.pet)
             return
-        prompt_text=(self.config['auto_screen_prompt'] or '').strip() or DEFAULT_AUTO_SCREEN_PROMPT
-        if not prompt_text.startswith('【自动读屏】'):
+        special=get_special_mode(self.config['special_mode'])
+        if special.key!=DEFAULT_SPECIAL_MODE and special.auto_screen_prompt:
+            prompt_text=special.auto_screen_prompt
+        else:
+            prompt_text=(self.config['auto_screen_prompt'] or '').strip() or DEFAULT_AUTO_SCREEN_PROMPT
+        if not prompt_text.startswith('【自动读屏'):
             prompt_text='【自动读屏】'+prompt_text
         if self.bridge.send(prompt_text,image=image):
             self.bridge.pending=self.bridge.pending_message()
@@ -263,6 +322,11 @@ class Application:
         sync_style_rule_file(DATA/'style-rule.txt',mode)
         self.chat.apply_persona(mode)
         self.tray.setContextMenu(self.pet.menu())
+    def on_special_mode_changed(self,mode):
+        sync_special_mode_file(DATA/'special-mode.txt',mode)
+        if mode==DEFAULT_SPECIAL_MODE:
+            self.stage.dispatch('clear')
+        self.tray.setContextMenu(self.pet.menu())
     def apply(self):
         set_custom_cloudmusic_exe(self.config['cloudmusic_exe'])
         self.bridge.reload_backend()
@@ -270,6 +334,7 @@ class Application:
         self.chat.apply_skin(self.config['bubble_skin'])
         self.chat.apply_persona(self.config['persona_mode'])
         sync_style_rule_file(DATA/'style-rule.txt',self.config['persona_mode'])
+        sync_special_mode_file(DATA/'special-mode.txt',self.config['special_mode'])
         self.music_capsule.apply_skin(self.config['bubble_skin'])
         self.sync_auto_screen_timer()
         self.tray.setContextMenu(self.pet.menu())
@@ -286,6 +351,7 @@ class Application:
     def shutdown(self):
         self.save_timer.stop();self.ui_timer.stop();self.auto_screen_timer.stop();self.music_timer.stop();self.hotkeys.close()
         self.bridge.stop();self.bridge.timer.stop()
+        self.stage.close()
         if self.screenshot_dialog:self.screenshot_dialog.close()
         self.music_capsule.close()
         self.chat.messages.clear();self.chat.answers.close();self.chat.close();self.settings.close()

@@ -15,8 +15,10 @@ import urllib.error
 import urllib.request
 from typing import Callable
 
+from .mcp import TOOLS as MCP_TOOLS, _STAGE_TOOLS, _dispatch_stage
 from .memes import query_game_memes
 from .music import control_music
+from .special_modes import DEFAULT_SPECIAL_MODE
 
 API_PRESETS = [
     ("openai", "OpenAI 官方", "https://api.openai.com/v1", "gpt-4o-mini"),
@@ -113,7 +115,26 @@ def _post_json(url: str, payload: dict, api_key: str, timeout: int = 60) -> dict
         raise RuntimeError(f"网络请求失败：{exc.reason}") from exc
 
 
-def _execute_local_tool(name: str, args: dict) -> dict:
+def _build_openai_stage_tools() -> list[dict]:
+    out = []
+    for tool in MCP_TOOLS:
+        tname = tool.get("name")
+        if tname in _STAGE_TOOLS:
+            out.append({
+                "type": "function",
+                "function": {
+                    "name": tname,
+                    "description": tool.get("description", ""),
+                    "parameters": tool.get("inputSchema", {"type": "object", "properties": {}}),
+                },
+            })
+    return out
+
+
+OPENAI_STAGE_TOOLS = _build_openai_stage_tools()
+
+
+def _execute_local_tool(name: str, args: dict, *, on_stage_action=None) -> dict:
     try:
         if name == "query_game_memes":
             return query_game_memes(args.get("game"), args.get("scene"))
@@ -126,6 +147,8 @@ def _execute_local_tool(name: str, args: dict) -> dict:
                 kind=args.get("kind") or "song",
                 limit=args.get("limit") or 5,
             )
+        if name in _STAGE_TOOLS:
+            return _dispatch_stage(on_stage_action, _STAGE_TOOLS[name], args)
         return {"status": "error", "message": f"Unknown tool: {name}"}
     except Exception as exc:
         logging.exception("Local tool %s failed", name)
@@ -158,9 +181,11 @@ def test_api_connection(base_url: str, api_key: str, model: str, timeout: int = 
 class LLMClient:
     """Stateful multi-turn OpenAI-compatible chat client with tool & vision support."""
 
-    def __init__(self, config, style_rule_getter: Callable[[], str]):
+    def __init__(self, config, style_rule_getter: Callable[[], str], *, special_mode_getter=None, on_stage_action=None):
         self.config = config
         self.style_rule_getter = style_rule_getter
+        self.special_mode_getter = special_mode_getter
+        self.on_stage_action = on_stage_action
         self.history: list[dict] = []
         self.max_history_messages = 24
 
@@ -190,7 +215,19 @@ class LLMClient:
             "- 内置表情包：在正文任意位置写 [emote:happy/laugh/surprised/thinking/confused/shy/moved/grumpy/sleepy/love/thumbs_up/hello]\n"
             "【本地工具】你拥有 query_game_memes（58款游戏黑话/弹幕库）和 control_music（本机网易云音乐控制）两个工具，需要时直接调用。"
         )
-        return rule + extra
+        special_block = ""
+        if callable(self.special_mode_getter):
+            try:
+                sm = self.special_mode_getter()
+                if sm and sm.key != DEFAULT_SPECIAL_MODE and sm.skill_prompt:
+                    special_block = (
+                        f"\n\n【当前已启用独立特殊模式：{sm.name}】\n"
+                        f"{sm.skill_prompt}\n"
+                        "（提示：在自接 API 模式下，调用完屏幕剧场工具后直接输出给主人的简短回复文本即可，无需调用 send_desktop_reply。）"
+                    )
+            except Exception:
+                pass
+        return rule + extra + special_block
 
     def chat(self, user_text: str, *, image: bytes | None = None) -> str:
         ok, detail = self.is_configured()
@@ -222,7 +259,7 @@ class LLMClient:
         for _step in range(4):
             payload = {"model": model, "messages": messages}
             if use_tools:
-                payload["tools"] = OPENAI_TOOLS
+                payload["tools"] = OPENAI_TOOLS + (OPENAI_STAGE_TOOLS if callable(self.on_stage_action) else [])
                 payload["tool_choice"] = "auto"
             try:
                 data = _post_json(url, payload, api_key, timeout=timeout)
@@ -254,7 +291,7 @@ class LLMClient:
                         parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
                     except (ValueError, TypeError):
                         parsed_args = {}
-                    tool_res = _execute_local_tool(fn_name, parsed_args)
+                    tool_res = _execute_local_tool(fn_name, parsed_args, on_stage_action=self.on_stage_action)
                     messages.append({
                         "role": "tool",
                         "tool_call_id": str(tc.get("id") or fn_name),

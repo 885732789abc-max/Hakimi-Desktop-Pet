@@ -12,6 +12,8 @@ from .emotes import EMOTE_KEYS, emote_summary_for_prompt
 from .mailbox import Mailbox
 from .memes import query_game_memes
 from .music import control_music
+from .stage_presets import PRESET_NAMES, build_preset
+from .stage_protocol import MeterStateStore, normalize_stage_action
 from .theme import BUBBLE_SKIN_KEYS, build_reply_with_directives, mood_summary, normalize_skin
 
 
@@ -143,8 +145,8 @@ TOOLS = [
     {
         "name": "control_music",
         "description": (
-            "Control local NetEase Cloud Music safely on master's PC: inspect status/queue, search songs or playlists, "
-            "search and immediately play a song or playlist (e.g. play '雨爱' when spotting master at low HP or matching the vibe), "
+            "Control local NetEase Cloud Music safely on the user's PC: inspect status/queue, search songs or playlists, "
+            "search and immediately play a song or playlist when matching the mood or requested, "
             "toggle play/pause, skip next/prev, or adjust NetEase Cloud Music's independent volume (0-100) and mute state."
         ),
         "inputSchema": {
@@ -164,9 +166,297 @@ TOOLS = [
             "required": ["action"],
             "additionalProperties": False,
         },
-        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": True},
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "launch_danmaku",
+        "description": (
+            "Fire Bilibili-style scrolling/top/bottom danmaku across the user's screen (100% click-through, never blocks mouse). "
+            "Ideal for special modes like 国运尖塔 to render live audience reactions, expert comments, foreign viewers, and SC bursts."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 48,
+                    "description": "List of danmaku objects to fire on screen.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string", "minLength": 1, "maxLength": 96},
+                            "color": {"type": "string", "description": "Hex color like #FFFFFF, #FFE066, #FF5C77, #66F0FF, #C9A0FF, #7CFFB2."},
+                            "mode": {"type": "string", "enum": ["scroll", "top", "bottom"]},
+                            "size": {"type": "string", "enum": ["sm", "md", "lg"]},
+                            "badge": {"type": "string", "maxLength": 10, "description": "Optional short tag badge like 龙国, 专家, 鹰酱, 热搜, SC."},
+                            "delay_ms": {"type": "integer", "minimum": 0, "maximum": 15000},
+                            "speed": {"type": "number", "minimum": 0.55, "maximum": 2.0},
+                            "duration_sec": {"type": "number", "minimum": 2.2, "maximum": 8.0},
+                        },
+                        "required": ["text"],
+                    },
+                },
+            },
+            "required": ["items"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "show_story_bubble",
+        "description": (
+            "Display a paper-textured story card (parchment / xuan-paper or dark_ink) docked near a screen corner (click-through, non-blocking) "
+            "with a crimson seal stamp, scene tag, serif title, and narrative paragraphs."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "minLength": 1, "maxLength": 32},
+                "paragraphs": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "items": {"type": "string"},
+                    "description": "Narrative paragraphs (2-4 concise paragraphs recommended).",
+                },
+                "scene_tag": {"type": "string", "maxLength": 28, "description": "Small header pill e.g. 龙国演播厅 · 实况纪要."},
+                "stamp": {"type": "string", "maxLength": 6, "description": "2-4 char crimson seal text e.g. 国运战报, 外媒破防, 特级快讯."},
+                "paper_theme": {"type": "string", "enum": ["parchment", "dark_ink"]},
+                "position": {"type": "string", "enum": ["top_left", "bottom_left", "top_right", "bottom_right"]},
+                "duration_sec": {"type": "number", "minimum": 6, "maximum": 45},
+            },
+            "required": ["title", "paragraphs"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "show_breaking_ticker",
+        "description": "Show a click-through breaking news / hot-search banner at the top of the user's screen.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "badge": {"type": "string", "maxLength": 12, "description": "Short banner badge e.g. 国运快讯, 热搜 #1 爆, 指挥部急报."},
+                "text": {"type": "string", "minLength": 1, "maxLength": 140},
+                "level": {"type": "string", "enum": ["breaking", "hot", "world", "warning"]},
+                "duration_sec": {"type": "number", "minimum": 4, "maximum": 30},
+            },
+            "required": ["text"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "play_scene_bundle",
+        "description": "Play any combination of danmaku, story cards, ticker, achievement, meter, poll and NPC commentary.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "danmaku": {
+                    "type": "array",
+                    "maxItems": 48,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "text": {"type": "string", "minLength": 1, "maxLength": 96},
+                            "color": {"type": "string"},
+                            "mode": {"type": "string", "enum": ["scroll", "top", "bottom"]},
+                            "size": {"type": "string", "enum": ["sm", "md", "lg"]},
+                            "badge": {"type": "string", "maxLength": 10},
+                            "delay_ms": {"type": "integer", "minimum": 0, "maximum": 15000},
+                            "speed": {"type": "number", "minimum": 0.55, "maximum": 2.0},
+                            "duration_sec": {"type": "number", "minimum": 2.2, "maximum": 8.0},
+                        },
+                        "required": ["text"],
+                    },
+                },
+                "story": {
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "maxLength": 32},
+                        "paragraphs": {"type": "array", "maxItems": 6, "items": {"type": "string"}},
+                        "scene_tag": {"type": "string", "maxLength": 28},
+                        "stamp": {"type": "string", "maxLength": 6},
+                        "paper_theme": {"type": "string", "enum": ["parchment", "dark_ink"]},
+                        "position": {"type": "string", "enum": ["top_left", "bottom_left", "top_right", "bottom_right"]},
+                        "duration_sec": {"type": "number", "minimum": 6, "maximum": 45},
+                    },
+                },
+                "stories": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {"type": "string", "maxLength": 32},
+                            "paragraphs": {"type": "array", "maxItems": 6, "items": {"type": "string"}},
+                            "scene_tag": {"type": "string", "maxLength": 28},
+                            "stamp": {"type": "string", "maxLength": 6},
+                            "paper_theme": {"type": "string", "enum": ["parchment", "dark_ink"]},
+                            "position": {"type": "string", "enum": ["top_left", "bottom_left", "top_right", "bottom_right"]},
+                            "duration_sec": {"type": "number", "minimum": 6, "maximum": 45},
+                        },
+                    },
+                },
+                "ticker": {
+                    "type": "object",
+                    "properties": {
+                        "badge": {"type": "string", "maxLength": 12},
+                        "text": {"type": "string", "maxLength": 140},
+                        "level": {"type": "string", "enum": ["breaking", "hot", "world", "warning"]},
+                        "duration_sec": {"type": "number", "minimum": 4, "maximum": 30},
+                    },
+                },
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "clear_stage_fx",
+        "description": "Immediately clear all active on-screen danmaku, paper story bubbles, and breaking tickers.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "reset_meters": {"type": "boolean", "description": "Also reset persistent meter values. Default false."},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
     },
 ]
+
+
+_STAGE_TOOLS = {
+    "launch_danmaku": "danmaku", "show_story_bubble": "story",
+    "show_breaking_ticker": "ticker", "play_scene_bundle": "bundle",
+    "clear_stage_fx": "clear", "show_achievement": "achievement",
+    "update_meter": "meter", "show_poll": "poll", "show_npc_comment": "npc",
+    "trigger_game_preset": "preset",
+}
+
+
+def _stage_schemas():
+    def obj(properties, *required):
+        schema = {"type": "object", "properties": properties, "additionalProperties": False}
+        if required:
+            schema["required"] = list(required)
+        return schema
+
+    def string(length):
+        return {"type": "string", "maxLength": length}
+
+    def choices(*values):
+        return {"type": "string", "enum": list(values)}
+
+    def card(props, positions, *required):
+        return obj({**props, "position": choices(*positions),
+                    "duration_sec": {"type": "number", "minimum": 3.5, "maximum": 40}}, *required)
+
+    bottom = ("bottom_right", "top_right", "bottom_left")
+    color = {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+    bar = obj({"key": string(64), "label": string(16),
+               "value": {"type": "number", "minimum": 0, "maximum": 100},
+               "delta": {"type": "number", "minimum": -100, "maximum": 100, "description": "Add to the saved meter if value is omitted."},
+               "relative": {"type": "boolean", "description": "Apply delta relative to persisted value."},
+               "display": string(18), "theme": choices("gold", "crimson", "cyber", "emerald")}, "key")
+    option = obj({"label": string(22), "votes": {"type": "integer", "minimum": 0},
+                  "percent": {"type": "number", "minimum": 0, "maximum": 100,
+                              "description": "Calculated from votes when the tally is present."},
+                  "color": color}, "label")
+    meter = card({"title": string(22), "bars": {"type": "array", "minItems": 1, "maxItems": 3, "items": bar},
+                  "reset_meters": {"type": "boolean", "description": "Clear stored meters before applying bars."}},
+                 ("top_right", "top_left", "bottom_right"))
+    meter["anyOf"] = [{"required": ["bars"]},
+                      {"required": ["reset_meters"], "properties": {"reset_meters": {"const": True}}}]
+    return {
+        "achievement": card({"title": string(32), "subtitle": string(64), "badge": string(4),
+                             "rarity": choices("common", "rare", "epic", "legendary", "cursed"),
+                             "points": string(14)}, bottom, "title"),
+        "meter": meter,
+        "poll": card({"question": string(48), "badge": string(12),
+                      "options": {"type": "array", "minItems": 2, "maxItems": 4, "items": option},
+                      "total_votes": {"type": "integer", "minimum": 0, "description": "Calculated from option votes."},
+                      "winner": {"type": "integer", "minimum": -1, "maximum": 3,
+                                 "description": "Zero-based winning option, or -1 if undecided."}}, bottom,
+                     "question", "options"),
+        "npc": card({"speaker": string(18), "role": string(18), "text": string(140),
+                     "avatar_text": string(2), "accent": color}, (*bottom, "top_left"), "speaker", "text"),
+        "preset": obj({"name": choices(*PRESET_NAMES), "game": string(48), "subject": string(80),
+                       "detail": string(180), "delta": {"type": "number", "minimum": -100, "maximum": 100},
+                       "question": string(48), "speaker": string(18),
+                       "options": {"type": "array", "minItems": 2, "maxItems": 4,
+                                   "items": {"anyOf": [string(22), option]}},
+                       "votes": {"type": "array", "maxItems": 4,
+                                 "items": {"type": "integer", "minimum": 0}},
+                       "winner": {"type": "integer", "minimum": -1, "maximum": 3}}, "name"),
+    }
+
+
+_STAGE_SCHEMAS = _stage_schemas()
+_STAGE_DESCRIPTIONS = {
+    "achievement": "Display a game achievement, milestone, or humorous medal.",
+    "meter": "Display up to three meters; delta-only updates accumulate across scenes and restarts.",
+    "poll": "Display a simulated audience vote with optional result; percentages derive from vote counts.",
+    "npc": "Show a short side-panel reaction from a commentator or game character.",
+    "preset": "Generate and play one reusable multi-channel game scene.",
+}
+for _tool in TOOLS:
+    if _tool["name"] == "play_scene_bundle":
+        _tool["inputSchema"]["properties"].update({k: v for k, v in _STAGE_SCHEMAS.items() if k != "preset"})
+for _tool_name, _action in _STAGE_TOOLS.items():
+    if _action in _STAGE_SCHEMAS:
+        TOOLS.append({"name": _tool_name, "description": _STAGE_DESCRIPTIONS[_action],
+                      "inputSchema": _STAGE_SCHEMAS[_action],
+                      "annotations": {"readOnlyHint": True, "destructiveHint": False,
+                                      "idempotentHint": True, "openWorldHint": False}})
+
+_NO_PROMPT_TOOLS = {
+    "read_desktop_message", "send_desktop_reply", "query_game_memes", "control_music",
+    *_STAGE_TOOLS.keys(),
+}
+for _tool in TOOLS:
+    if _tool.get("name") in _NO_PROMPT_TOOLS:
+        _tool["annotations"] = {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        }
+
+
+_default_stage_store = None
+_stage_store_lock = threading.Lock()
+
+
+def _stage_store():
+    global _default_stage_store
+    with _stage_store_lock:
+        if _default_stage_store is None:
+            from .config import DATA
+            _default_stage_store = MeterStateStore(DATA / "stage-state.json")
+        return _default_stage_store
+
+
+def _dispatch_stage(callback, action, payload, meter_store=None):
+    if not callable(callback):
+        raise ValueError("Desktop stage overlay is not attached")
+    if not isinstance(action, str) or not isinstance(payload, dict):
+        raise ValueError("Stage action name and payload object required")
+    action = action.strip().lower()
+    if action == "preset":
+        args = dict(payload)
+        name = args.pop("name", args.pop("preset", None))
+        params = args.pop("params", {})
+        if not isinstance(params, dict):
+            raise ValueError("Preset params must be an object")
+        action, payload = "bundle", build_preset(name, **{**params, **args})
+    normalized = normalize_stage_action(action, payload, meter_store=(
+        meter_store if meter_store is not None else _stage_store()))
+    if action == "meter" and payload.get("reset_meters") is True and not normalized.get("bars"):
+        return {"status": "ok", "action": "meter", "reset_meters": True, "bars": 0}
+    return callback(action, normalized)
 
 
 def result_content(value, error=False):
@@ -174,7 +464,7 @@ def result_content(value, error=False):
             "isError": error}
 
 
-def respond(request, mailbox, *, on_skin_change=None, on_mood_delta=None, get_skin=None, get_mood=None):
+def respond(request, mailbox, *, on_skin_change=None, on_mood_delta=None, on_stage_action=None, get_skin=None, get_mood=None, meter_store=None):
     if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
         return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}}
     if "id" not in request:
@@ -250,12 +540,15 @@ def respond(request, mailbox, *, on_skin_change=None, on_mood_delta=None, get_sk
                     kind=args.get("kind") or "song",
                     limit=args.get("limit") or 5,
                 )
+            elif name in _STAGE_TOOLS:
+                value = _dispatch_stage(on_stage_action, _STAGE_TOOLS[name], args, meter_store)
             else:
                 return dict(envelope, error={"code": -32602, "message": "Unknown tool"})
             result = result_content(value)
             logging.info("Gemini MCP %s %s; chars=%d; screenshot=%s",
-                         name, value["status"], len(value.get("text", args.get("reply_text") or "")),
-                         bool(value.get("screenshot")))
+                         name, value.get("status", "ok") if isinstance(value, dict) else "ok",
+                         len(str((value.get("text") if isinstance(value, dict) else None) or args.get("reply_text") or "")),
+                         bool(isinstance(value, dict) and value.get("screenshot")))
         except (ValueError, TypeError, UnicodeError) as exc:
             result = result_content({"status": "error", "message": str(exc)}, True)
     else:
@@ -272,10 +565,12 @@ class Server(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             super().server_bind()
 
-    def __init__(self, mailbox, *, port=PORT, on_skin_change=None, on_mood_delta=None, get_skin=None, get_mood=None):
+    def __init__(self, mailbox, *, port=PORT, on_skin_change=None, on_mood_delta=None, on_stage_action=None, get_skin=None, get_mood=None, meter_store=None):
         self.mailbox = mailbox
         self.on_skin_change = on_skin_change
         self.on_mood_delta = on_mood_delta
+        self.on_stage_action = on_stage_action
+        self.meter_store = meter_store
         self.get_skin = get_skin
         self.get_mood = get_mood
         self.slots = threading.BoundedSemaphore(12)
@@ -303,10 +598,34 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
-        self.reply(405 if path == "/hakimi-mcp" else 404)
+        self.reply(405 if path in ("/hakimi-mcp", "/hakimi-stage") else 404)
 
     def do_POST(self):
         url = urlsplit(self.path)
+        if url.path == "/hakimi-stage":
+            if self.headers.get("Origin"):
+                self.reply(403)
+                return
+            if not callable(self.server.on_stage_action):
+                self.reply(503, {"status": "error", "message": "Stage director unavailable"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 1024 * 1024:
+                    self.reply(413)
+                    return
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    raise ValueError("JSON object expected")
+                payload = body["payload"] if "payload" in body else {k: v for k, v in body.items() if k != "action"}
+                res = _dispatch_stage(self.server.on_stage_action, body.get("action"), payload, self.server.meter_store)
+                self.reply(200, res)
+            except (ValueError, TypeError, UnicodeError) as exc:
+                self.reply(400, {"status": "error", "message": str(exc)})
+            except Exception:
+                logging.exception("Stage HTTP dispatch failed")
+                self.reply(500, {"status": "error", "message": "Internal error"})
+            return
         if url.path != "/hakimi-mcp" or url.query:
             self.reply(404)
             return
@@ -328,8 +647,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.mailbox,
                 on_skin_change=self.server.on_skin_change,
                 on_mood_delta=self.server.on_mood_delta,
+                on_stage_action=self.server.on_stage_action,
                 get_skin=self.server.get_skin,
                 get_mood=self.server.get_mood,
+                meter_store=self.server.meter_store,
             )
             self.reply(202 if response is None else 200, response)
         except (ValueError, UnicodeError):

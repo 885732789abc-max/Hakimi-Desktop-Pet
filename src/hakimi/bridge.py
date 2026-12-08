@@ -15,6 +15,8 @@ from .ingress import DEFAULT_MCP_PORT
 from .llm_client import LLMClient
 from .mailbox import Mailbox
 from .mcp import Server
+from .personas import sync_style_rule_file
+from .special_modes import sync_special_mode_file
 from .theme import parse_reply_directives
 
 
@@ -33,11 +35,35 @@ class DesktopConversationBridge(QObject):
     skin_change_requested = Signal(str)
     mood_delta_requested = Signal(float)
 
-    def __init__(self, config):
+    def __init__(self, config, *, on_stage_action=None):
         super().__init__()
         self.config = config
-        self.mailbox = Mailbox(DATA / "mailbox.sqlite3", get_persona=lambda: self.config["persona_mode"])
-        self.llm = LLMClient(config, self.mailbox.style_rule)
+        self.stage_handler = on_stage_action
+
+        def _cfg_get(key: str, default=None):
+            try:
+                return self.config[key]
+            except (KeyError, TypeError):
+                return default
+
+        self.mailbox = Mailbox(
+            DATA / "mailbox.sqlite3",
+            get_persona=lambda: _cfg_get("persona_mode", "normal"),
+            get_special_mode=lambda: _cfg_get("special_mode", "none"),
+        )
+        sync_style_rule_file(DATA / "style-rule.txt", _cfg_get("persona_mode", "normal"))
+        sync_special_mode_file(DATA / "special-mode.txt", _cfg_get("special_mode", "none"))
+        self._stage_cb = lambda action, payload: (
+            self.stage_handler(action, payload)
+            if callable(self.stage_handler)
+            else {"status": "unavailable"}
+        )
+        self.llm = LLMClient(
+            config,
+            self.mailbox.style_rule,
+            special_mode_getter=self.mailbox.current_special_mode,
+            on_stage_action=self._stage_cb,
+        )
         self.server = None
         self.host = None
         self.ready = False
@@ -70,6 +96,7 @@ class DesktopConversationBridge(QObject):
                 port=port,
                 on_skin_change=self.skin_change_requested.emit,
                 on_mood_delta=self.mood_delta_requested.emit,
+                on_stage_action=self._stage_cb,
                 get_skin=get_skin,
                 get_mood=get_mood,
             )

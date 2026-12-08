@@ -18,6 +18,13 @@ from .animation import AssetPack,AnimationPlayer,Emotion
 from .behavior import CompanionBehavior,reaction_pose
 from .music import control_music
 from .personas import PERSONAS, get_persona, normalize_persona, sync_style_rule_file
+from .special_modes import (
+    DEFAULT_SPECIAL_MODE,
+    get_special_mode,
+    list_special_modes,
+    normalize_special_mode,
+    sync_special_mode_file,
+)
 from .platform_win import (click_through,platforms,window_rect,available_memory_mb,
                            input_idle_seconds,neighbor_pet_rect,is_screen_fullscreen)
 from .sound import DuckSound
@@ -354,9 +361,12 @@ class Pet(QWidget):
     workbench_requested=Signal()
     reminder_requested=Signal()
     last_reply_requested=Signal()
+    history_replay_requested=Signal(str)
     bubble_preview_requested=Signal(str)
     skin_changed=Signal(str)
     persona_changed=Signal(str)
+    special_mode_changed=Signal(str)
+    stage_clear_requested=Signal()
     auto_screen_changed=Signal()
     auto_screen_now_requested=Signal()
     music_action_done=Signal(str)
@@ -1474,6 +1484,18 @@ class Pet(QWidget):
         if preview:
             self.bubble_preview_requested.emit(p.switch_preview)
 
+    def set_special_mode(self,mode,*,preview=True):
+        key=normalize_special_mode(mode)
+        self.config['special_mode']=key
+        self.config.save()
+        sync_special_mode_file(DATA/'special-mode.txt',key)
+        self.special_mode_changed.emit(key)
+        sm=get_special_mode(key)
+        if self.config.values.get('emotion_effects',True):
+            self.fx.burst_fx(sm.preview_fx,float(self.width()),float(self.height()),time.monotonic())
+        if preview:
+            self.bubble_preview_requested.emit(sm.switch_preview)
+
     def toggle_auto_screen_read(self,checked=None):
         self.config['auto_screen_read']=not bool(self.config['auto_screen_read']) if checked is None else bool(checked)
         self.config.save()
@@ -1519,7 +1541,17 @@ class Pet(QWidget):
         mood_item=menu.addAction(mood_label);mood_item.setEnabled(False)
         menu.addSeparator()
         menu.addAction('和哈基米说话',self.chat_requested.emit)
-        menu.addAction('再看上一条回复',self.last_reply_requested.emit)
+        menu.addAction('再看上一条回复（含动画）',self.last_reply_requested.emit)
+        hist_entries=self.history_provider() if callable(getattr(self,'history_provider',None)) else []
+        if hist_entries:
+            from .stage_history import StageHistoryStore
+            hist_menu=menu.addMenu(f'🕰️ 历史回放（{len(hist_entries)}）')
+            for entry in hist_entries[:12]:
+                eid=str(entry.get('id') or '')
+                if not eid:
+                    continue
+                hact=hist_menu.addAction(StageHistoryStore.format_menu_label(entry))
+                hact.triggered.connect(lambda checked=False,entry_id=eid:self.history_replay_requested.emit(entry_id))
         shortcut=self.config['hotkey_screenshot']
         text='截屏请哈基米评论' + (f'\t{shortcut}' if shortcut else '')
         menu.addAction(text,self.screenshot_requested.emit)
@@ -1531,6 +1563,16 @@ class Pet(QWidget):
             pact.setChecked(p.key==cur_persona.key)
             pact.setToolTip(p.description)
             pact.triggered.connect(lambda checked=False,k=p.key:self.set_persona_mode(k))
+        cur_special=get_special_mode(self.config.values.get('special_mode',DEFAULT_SPECIAL_MODE))
+        special_menu=menu.addMenu(f'✨ 特殊模式：{cur_special.name}')
+        for sm in list_special_modes():
+            sact=special_menu.addAction(sm.menu_label)
+            sact.setCheckable(True)
+            sact.setChecked(sm.key==cur_special.key)
+            sact.setToolTip(sm.description)
+            sact.triggered.connect(lambda checked=False,k=sm.key:self.set_special_mode(k))
+        special_menu.addSeparator()
+        special_menu.addAction('🧹 清空屏幕弹幕 / 剧情气泡',self.stage_clear_requested.emit)
         auto_on=bool(self.config['auto_screen_read'])
         auto_sec=max(15,min(3600,int(self.config['auto_screen_interval'])))
         auto_title=f'自动读屏幕：开（{auto_sec}秒）' if auto_on else f'自动读屏幕：关（{auto_sec}秒）'

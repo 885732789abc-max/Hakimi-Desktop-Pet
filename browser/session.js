@@ -23,42 +23,217 @@
   };
   const generating = () => hasButton(/^(停止|停止生成|停止回答|停止回覆|停止回應|停止任务|停止任務|stop|stop response|stop generating|stop task)$/i);
   const permission = () => hasButton(/^(允许一次|仅允许一次|始终允许|永远允许|允许此对话|Allow once|Always allow|Allow for this chat)$/i);
-  const taskControl = () => [...document.querySelectorAll("[role=checkbox], button")]
-    .filter(visible).find((element) => /^(任务|任務|Tasks?|Task mode)$/i.test(label(element)));
-  const taskEnabled = (control) => control && (
+  const AUTO_FALLBACK_KEY = "hakimi:auto-fallback-until";
+  const AUTO_FALLBACK_TTL_MS = 15 * 60 * 1000;
+  const autoFallbackActive = () => Number(sessionStorage.getItem(AUTO_FALLBACK_KEY) || 0) > Date.now();
+  const markAutoFallback = () => {
+    try { sessionStorage.setItem(AUTO_FALLBACK_KEY, String(Date.now() + AUTO_FALLBACK_TTL_MS)); } catch {}
+  };
+  const clearAutoFallback = () => {
+    try { sessionStorage.removeItem(AUTO_FALLBACK_KEY); } catch {}
+  };
+  const normalizeText = (text) => String(text || "").replace(/\s+/g, " ").trim();
+  const firstLine = (text) => String(text || "").split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "";
+  const textTokens = (text) => normalizeText(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const inSidebar = (element) => Boolean(element?.closest?.("bard-sidenav, side-navigation-content"));
+
+  const taskControl = () => {
+    const candidates = [
+      ...document.querySelectorAll(
+        "gem-segmented-button button, gem-segmented-button [role=button], gem-segmented-button [role=tab], gem-segmented-button [role=radio], mat-button-toggle button, button[aria-pressed], [role=tab], [role=radio], [role=checkbox], [role=switch], button"
+      ),
+    ].filter((element) => visible(element) && !inSidebar(element) && !element.closest("model-response, user-query, [role=dialog]"));
+    const isTaskLabel = (text) => /^(?:切换到|切換到|开启|開啟|switch to |enable )?(?:任务|任務|任务模式|任務模式|开启任务模式|開啟任務模式|tasks?|task mode)$/i.test(normalizeText(text));
+    return candidates.find((element) =>
+      isTaskLabel(element.innerText)
+      || isTaskLabel(element.textContent)
+      || isTaskLabel(label(element))
+      || [...element.querySelectorAll("span, .mdc-button__label")].some((span) => isTaskLabel(span.innerText || span.textContent))
+    ) || null;
+  };
+  const taskEnabled = (control) => Boolean(control && (
     control.getAttribute("aria-checked") === "true" ||
     control.getAttribute("aria-pressed") === "true" ||
-    /^(checked|on|active)$/.test(control.getAttribute("data-state") || "")
-  );
-  const modelPicker = () => [...document.querySelectorAll("button[aria-label]")]
-    .find((button) => /模式选择器|模式選擇器|model (picker|selector)|mode (picker|selector)/i.test(label(button)) && visible(button));
-  const neonSelected = () => {
-    const picker = modelPicker();
-    return Boolean(picker && /\bneon\b/i.test(label(picker)));
-  };
-
-  async function ensureDesktopMode(isExistingChat = false) {
-    const control = await until(taskControl, isExistingChat ? 1000 : 5000);
-    if (control && !taskEnabled(control)) {
-      control.click();
-      await until(() => taskEnabled(taskControl()), 3500);
-    } else if (!control && !isExistingChat && !editor()) {
-      return "page_loading";
-    }
-    if (!neonSelected()) {
-      const picker = await until(modelPicker, isExistingChat ? 1000 : 3500);
-      if (picker) {
-        picker.click();
-        const option = await until(() => [...document.querySelectorAll(
-          '[role="menuitem"],[role="menuitemradio"],[role="option"],mat-option,button'
-        )].find((item) => item !== picker && /^neon(?:\b|$)/i.test(label(item).trim()) && visible(item)), 3000);
-        if (option) {
-          option.click();
-          await until(neonSelected, 3000);
-        } else {
-          picker.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    control.getAttribute("aria-selected") === "true" ||
+    /^(checked|on|active|selected)$/i.test(control.getAttribute("data-state") || "") ||
+    /(?:^|\s|[-_])(selected|checked|active)(?:$|\s|[-_])/i.test(String(control.className || "")) ||
+    /(?:^|\s|[-_])(selected|checked|active)(?:$|\s|[-_])/i.test(String(control.parentElement?.className || ""))
+  ));
+  const modelPicker = () => {
+    const selectors = [
+      'button[data-test-id="bard-mode-menu-button"]',
+      '[data-test-id="bard-mode-menu-button"] button',
+      'button[aria-label*="mode picker" i]',
+      'button[aria-label*="model picker" i]',
+      'button[aria-label]',
+    ];
+    for (const selector of selectors) {
+      for (const button of document.querySelectorAll(selector)) {
+        if (!visible(button) || inSidebar(button)) continue;
+        if (selector !== 'button[aria-label]' || /模式选择器|模式選擇器|model (picker|selector)|mode (picker|selector)/i.test(label(button))) {
+          return button;
         }
       }
+    }
+    return null;
+  };
+  const currentModelText = (picker = modelPicker()) => {
+    if (!picker) return "";
+    const txt = normalizeText(picker.innerText || picker.textContent || "");
+    if (txt) return txt;
+    const aria = normalizeText(picker.getAttribute("aria-label") || "");
+    const match = aria.match(/currently\s+(.+)$/i);
+    return match ? match[1].trim() : aria;
+  };
+  const isTargetModelText = (text) => {
+    const head = firstLine(text) || normalizeText(text);
+    if (!head) return false;
+    const headTokens = textTokens(head);
+    if (headTokens.includes("neon") || headTokens.includes("4n")) return true;
+    for (let i = 0; i < headTokens.length - 1; i += 1) {
+      if (headTokens[i] === "4" && (headTokens[i + 1] === "n" || headTokens[i + 1] === "neon")) return true;
+    }
+    return false;
+  };
+  const isAutoModelText = (text) => {
+    const head = firstLine(text) || normalizeText(text);
+    if (!head) return false;
+    if (/^(自动|自動|auto)(?:\b|\s|[-:：·]|$)/i.test(head)) return true;
+    const headTokens = textTokens(head);
+    return headTokens[0] === "auto" || headTokens[0] === "自动" || headTokens[0] === "自動";
+  };
+  const isOptionDisabled = (item) => {
+    if (!item) return true;
+    if (item.disabled || item.getAttribute("aria-disabled") === "true") return true;
+    if (/(?:^|\s|[-_])disabled(?:$|\s|[-_])/i.test(String(item.className || ""))) return true;
+    const full = normalizeText(item.innerText || item.textContent || item.getAttribute("aria-label") || "");
+    return /(limit reached|reached (?:your )?limit|out of quota|no quota|quota exceeded|unavailable|已达上限|已達上限|达到上限|達到上限|额度已用完|額度已用完|额度不足|額度不足|无额度|無額度|暂不可用|暫不可用)/i.test(full);
+  };
+  const hasQuotaNotice = () => {
+    const nodes = [...document.querySelectorAll('[role="alert"], [role="status"], snack-bar-container, [role="dialog"]')]
+      .filter((node) => visible(node) && !node.closest("model-response, message-content, user-query"));
+    const text = nodes.map((node) => normalizeText(node.innerText || node.textContent || "")).join(" ");
+    if (!text) return false;
+    return /(limit reached|reached (?:your )?limit|out of quota|quota|switched to auto|using auto|已达上限|已達上限|额度|額度|上限|切换到自动|切換到自動|已切换为自动|已切換為自動)/i.test(text);
+  };
+  const modelOptions = (picker) => {
+    const seen = new Set();
+    const items = [];
+    const selectors = [
+      '[role="menuitemradio"]',
+      "gem-menu-item",
+      '[data-test-id^="bard-mode-option-"]',
+      '[role="menuitem"]',
+      '[role="option"]',
+      "mat-option",
+    ];
+    for (const selector of selectors) {
+      for (const el of document.querySelectorAll(selector)) {
+        if (el === picker || seen.has(el) || !visible(el) || inSidebar(el)) continue;
+        seen.add(el);
+        items.push(el);
+      }
+    }
+    return items;
+  };
+  const findModelOption = (picker, matcher) => {
+    const items = modelOptions(picker);
+    const getText = (el) => el.innerText || el.textContent || el.getAttribute("aria-label") || "";
+    const exact = items.find((el) => matcher(firstLine(getText(el))));
+    return exact || items.find((el) => matcher(getText(el))) || null;
+  };
+  const closeMenu = (picker) => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    picker?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  };
+  const targetModelSelected = () => isTargetModelText(currentModelText());
+  const autoModelSelected = () => isAutoModelText(currentModelText());
+
+  async function ensureDesktopMode(isExistingChat = false) {
+    let control = await until(taskControl, isExistingChat ? 1200 : 5000);
+    if (!control && !isExistingChat) {
+      if (!editor()) return "page_loading";
+      if (!targetModelSelected()) return "task_mode_unavailable";
+    }
+    if (control && !taskEnabled(control)) {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        control.click();
+        if (await until(() => taskEnabled(taskControl()), 3000)) {
+          await sleep(300);
+          break;
+        }
+        control = taskControl();
+        if (!control || taskEnabled(control)) break;
+      }
+      if (!taskEnabled(taskControl()) && !isExistingChat) {
+        return "task_mode_unavailable";
+      }
+    }
+
+    const picker = await until(modelPicker, isExistingChat ? 1200 : 3500);
+    if (!picker) return "";
+
+    if (targetModelSelected()) {
+      clearAutoFallback();
+      return "";
+    }
+    if (autoModelSelected() && (autoFallbackActive() || hasQuotaNotice())) {
+      markAutoFallback();
+      return "";
+    }
+
+    picker.click();
+    const opened = await until(() => modelOptions(picker).length > 0, 3000);
+    if (!opened) {
+      closeMenu(picker);
+      if (autoModelSelected() && hasQuotaNotice()) {
+        markAutoFallback();
+      }
+      return "";
+    }
+
+    const targetOption = findModelOption(picker, isTargetModelText);
+    if (targetOption && !isOptionDisabled(targetOption)) {
+      targetOption.click();
+      if (await until(targetModelSelected, 3000)) {
+        await sleep(300);
+        if (targetModelSelected()) {
+          clearAutoFallback();
+          return "";
+        }
+      }
+      if (autoModelSelected() || hasQuotaNotice()) {
+        markAutoFallback();
+        return "";
+      }
+      const retryPicker = modelPicker();
+      if (retryPicker && !autoModelSelected()) {
+        retryPicker.click();
+        if (await until(() => modelOptions(retryPicker).length > 0, 2000)) {
+          const autoOption = findModelOption(retryPicker, isAutoModelText);
+          if (autoOption && !isOptionDisabled(autoOption)) {
+            autoOption.click();
+            await until(autoModelSelected, 2500);
+          } else {
+            closeMenu(retryPicker);
+          }
+        }
+      }
+      markAutoFallback();
+      return "";
+    }
+
+    markAutoFallback();
+    if (!autoModelSelected()) {
+      const autoOption = findModelOption(picker, isAutoModelText);
+      if (autoOption && !isOptionDisabled(autoOption)) {
+        autoOption.click();
+        await until(autoModelSelected, 2500);
+      } else {
+        closeMenu(picker);
+      }
+    } else {
+      closeMenu(picker);
     }
     return "";
   }
@@ -303,6 +478,7 @@
       if (command.kind === "new_chat") {
         newChat = command.id;
         sessionStorage.setItem("hakimi:new-chat", newChat);
+        clearAutoFallback();
         location.replace("https://gemini.google.com/app" + (token ? "#hakimi-" + token : ""));
         return;
       }
@@ -320,7 +496,7 @@
         }
       } else if (command.kind === "bootstrap" || command.kind === "workbench") {
         const control = await until(taskControl, 6000);
-        if (control && control.getAttribute("aria-checked") !== "true" && control.getAttribute("aria-pressed") !== "true") {
+        if (control && !taskEnabled(control)) {
           control.click();
           await sleep(400);
         }

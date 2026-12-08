@@ -499,7 +499,7 @@ class Host:
                 "outside_chat": "原窗口已离开桌宠会话，右键可重新打开。",
                 "page_loading": "Gemini 页面正在渲染，等待输入框就绪...",
                 "task_mode_unavailable": "桌宠会话正在等待 Gemini 任务模式。",
-                "neon_unavailable": "桌宠会话正在等待 Gemini 的 NEON 模型。",
+                "neon_unavailable": "桌宠会话正在等待 Gemini 的 4N (Neon) 模型。",
                 "send_failed": "Gemini 暂未接收发送请求，正在重试。",
             }
             if self.blocked:

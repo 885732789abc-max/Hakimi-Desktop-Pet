@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 
 from .personas import DEFAULT_PERSONA, compose_style_rule, get_persona
+from .special_modes import DEFAULT_SPECIAL_MODE, get_special_mode
 
 
 DEFAULT_STYLE_RULE = compose_style_rule(DEFAULT_PERSONA)
@@ -26,14 +27,24 @@ class Mailbox:
                 key = None
         return get_persona(key)
 
+    def current_special_mode(self):
+        key = None
+        if callable(self._get_special_mode):
+            try:
+                key = self._get_special_mode()
+            except Exception:
+                key = None
+        return get_special_mode(key)
+
     def style_rule(self) -> str:
         persona = self.current_persona()
         extra_path = Path(self.path).parent / "style-rule-extra.txt"
         return compose_style_rule(persona.key, extra_path=extra_path).strip()
 
-    def __init__(self, path, *, get_persona=None):
+    def __init__(self, path, *, get_persona=None, get_special_mode=None):
         self.path = path
         self._get_persona = get_persona
+        self._get_special_mode = get_special_mode
         with closing(self.connect()) as db, db:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
@@ -176,17 +187,40 @@ class Mailbox:
                 SELECT id,body,image IS NOT NULL AS has_image,image_session
                 FROM messages WHERE backend='gemini_mcp' AND answered IS NULL ORDER BY seq LIMIT 1
             """).fetchone()
+            persona = self.current_persona()
+            special = self.current_special_mode()
+            special_meta = {
+                "special_mode": special.key,
+                "special_mode_name": special.name,
+            }
+            if special.key != DEFAULT_SPECIAL_MODE and special.skill_prompt:
+                special_meta["special_skill_prompt"] = special.skill_prompt
             if row is None:
-                return {"status": "empty", "style_rule": self.style_rule()}
+                return {
+                    "status": "empty",
+                    "persona_mode": persona.key,
+                    "persona_name": persona.name,
+                    "style_rule": self.style_rule(),
+                    **special_meta,
+                }
             if row["has_image"] and row["image_session"] != code:
-                return {"status": "empty", "style_rule": self.style_rule()}
+                return {
+                    "status": "empty",
+                    "persona_mode": persona.key,
+                    "persona_name": persona.name,
+                    "style_rule": self.style_rule(),
+                    **special_meta,
+                }
             db.execute("UPDATE messages SET claim=?,read_at=COALESCE(read_at,?) WHERE id=?",
                        (code, time.time(), row["id"]))
             message = {
                 "status": "message",
                 "message_id": row["id"],
                 "text": row["body"],
+                "persona_mode": persona.key,
+                "persona_name": persona.name,
                 "style_rule": self.style_rule(),
+                **special_meta,
             }
             if row["has_image"]:
                 message["screenshot"] = True

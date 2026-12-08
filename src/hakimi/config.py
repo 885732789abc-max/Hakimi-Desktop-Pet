@@ -8,13 +8,14 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from .personas import DEFAULT_PERSONA, normalize_persona
+from .special_modes import DEFAULT_SPECIAL_MODE, normalize_special_mode
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[2]))
 HOME = Path(sys.executable).parent if getattr(sys, 'frozen', False) else ROOT
 DATA = HOME / 'data'
 
 DEFAULT_AUTO_SCREEN_PROMPT = (
-    '【自动读屏】请看 master 当前的屏幕截图，用高浓度中文黑话/公式弹幕方式锐评一下：'
+    '【自动读屏】请看主人当前的屏幕截图，用高浓度中文黑话/公式弹幕方式锐评一下：'
     '识别到具体游戏优先查 query_game_memes 本地黑话库，甩1句精准公式弹幕或圈内黑话开炮 + 1~2句油嘴滑舌的短辣猫猫拆台吐槽，绝不无脑吹捧媚主、绝不端 AI 助手腔。'
     '如遇特别有节目效果的高光或惨烈翻车瞬间（例如残血名场面），也可酌情顺手调用 control_music 切一首应景 BGM 整活，但平时别频繁切歌打扰听歌。'
 )
@@ -33,6 +34,7 @@ DEFAULTS = dict(
     spontaneous_actions=True,
     bubble_skin='aurora',
     persona_mode=DEFAULT_PERSONA,
+    special_mode=DEFAULT_SPECIAL_MODE,
     emotion_effects=True,
     hover_chat=False,
     ambient_visuals=True,
@@ -99,6 +101,7 @@ class Config:
         if self.values.get('backend_mode') not in ('api', 'gemini_mcp'):
             self.values['backend_mode'] = 'api'
         self.values['persona_mode'] = normalize_persona(self.values.get('persona_mode'))
+        self.values['special_mode'] = normalize_special_mode(self.values.get('special_mode'))
         self.values['emotion_effects'] = bool(self.values.get('emotion_effects', True))
         self.values['hover_chat'] = bool(self.values.get('hover_chat', False))
         self.values['ambient_visuals'] = bool(self.values.get('ambient_visuals', True))
