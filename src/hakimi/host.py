@@ -235,6 +235,7 @@ class Host:
         self.dispatched = None
         self.blocked = ""
         self.last_attachment_diagnostic = ""
+        self.last_mode_diagnostic = ""
         self.ready = False
         self.editor_ready = False
         self.generating = False
@@ -412,6 +413,10 @@ class Host:
             if diagnostic and diagnostic != self.last_attachment_diagnostic:
                 self.last_attachment_diagnostic = diagnostic
                 logging.info("Gemini screenshot browser status: %s", diagnostic)
+            mode_diag = request.get("mode_status", "")
+            if isinstance(mode_diag, str) and mode_diag and mode_diag != self.last_mode_diagnostic:
+                self.last_mode_diagnostic = mode_diag
+                logging.info("Gemini mode status: %s", mode_diag)
             url = request.get("url")
             self.browser_url = url if isinstance(url, str) else ""
             if self.command and self.command["kind"] == "new_chat":

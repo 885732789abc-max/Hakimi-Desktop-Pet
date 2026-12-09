@@ -8,6 +8,7 @@
   let inFlight = false;
   let lastError = "";
   let attachmentStatus = "";
+  let modeStatus = "";
   let retry = 0;
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const visible = (element) => Boolean(element?.getClientRects().length && getComputedStyle(element).visibility !== "hidden");
@@ -37,28 +38,70 @@
   const textTokens = (text) => normalizeText(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const inSidebar = (element) => Boolean(element?.closest?.("bard-sidenav, side-navigation-content"));
 
+  const visibleTextWithoutIcons = (element) => {
+    if (!element) return "";
+    try {
+      const clone = element.cloneNode(true);
+      clone.querySelectorAll("mat-icon, .material-icons, .material-symbols-outlined, .google-symbols, svg").forEach((n) => n.remove());
+      return normalizeText(clone.textContent || "");
+    } catch {
+      return normalizeText(element.innerText || element.textContent || "");
+    }
+  };
+  const isTaskLabel = (text) => /^(?:切换到|切換到|开启|開啟|关闭|關閉|退出|switch to |enable |disable |exit )?(?:任务|任務|任务模式|任務模式|开启任务模式|開啟任務模式|tasks?|task mode)(?:\s*[（(](?:beta|测试版|測試版|preview|预览版)[）)])?$/i.test(normalizeText(text));
+  const isTaskDisableLabel = (text) => /^(?:关闭|關閉|退出|disable |exit )(?:任务|任務|任务模式|任務模式|tasks?|task mode)$/i.test(normalizeText(text));
+
   const taskControl = () => {
     const candidates = [
       ...document.querySelectorAll(
-        "gem-segmented-button button, gem-segmented-button [role=button], gem-segmented-button [role=tab], gem-segmented-button [role=radio], mat-button-toggle button, button[aria-pressed], [role=tab], [role=radio], [role=checkbox], [role=switch], button"
+        "gem-segmented-button button, gem-segmented-button [role=button], gem-segmented-button [role=tab], gem-segmented-button [role=radio], mat-button-toggle button, mat-button-toggle, button[aria-pressed], [role=tab], [role=radio], [role=checkbox], [role=switch], button"
       ),
     ].filter((element) => visible(element) && !inSidebar(element) && !element.closest("model-response, user-query, [role=dialog]"));
-    const isTaskLabel = (text) => /^(?:切换到|切換到|开启|開啟|switch to |enable )?(?:任务|任務|任务模式|任務模式|开启任务模式|開啟任務模式|tasks?|task mode)$/i.test(normalizeText(text));
-    return candidates.find((element) =>
-      isTaskLabel(element.innerText)
-      || isTaskLabel(element.textContent)
-      || isTaskLabel(label(element))
-      || [...element.querySelectorAll("span, .mdc-button__label")].some((span) => isTaskLabel(span.innerText || span.textContent))
-    ) || null;
+    return candidates.find((element) => {
+      const testId = String(element.getAttribute("data-test-id") || "");
+      if (/(?:^|[-_])tasks?(?:[-_](?:mode|tab|toggle|button))?(?:$|[-_])/i.test(testId)) return true;
+      return isTaskLabel(visibleTextWithoutIcons(element))
+        || isTaskLabel(element.innerText)
+        || isTaskLabel(element.textContent)
+        || isTaskLabel(label(element))
+        || [...element.querySelectorAll("span, div, p, .mdc-button__label")].some((child) => isTaskLabel(visibleTextWithoutIcons(child)));
+    }) || null;
   };
-  const taskEnabled = (control) => Boolean(control && (
-    control.getAttribute("aria-checked") === "true" ||
-    control.getAttribute("aria-pressed") === "true" ||
-    control.getAttribute("aria-selected") === "true" ||
-    /^(checked|on|active|selected)$/i.test(control.getAttribute("data-state") || "") ||
-    /(?:^|\s|[-_])(selected|checked|active)(?:$|\s|[-_])/i.test(String(control.className || "")) ||
-    /(?:^|\s|[-_])(selected|checked|active)(?:$|\s|[-_])/i.test(String(control.parentElement?.className || ""))
-  ));
+  const taskEnabled = (control) => {
+    if (!control) return false;
+    const holder = control.closest?.("mat-button-toggle, gem-segmented-button-item, [role=tab], [role=radio]") || control;
+    const nodes = holder === control ? [control] : [control, holder];
+    let explicitFalse = false;
+    for (const node of nodes) {
+      for (const attr of ["aria-checked", "aria-pressed", "aria-selected"]) {
+        const val = node.getAttribute(attr);
+        if (val === "true") return true;
+        if (val === "false") explicitFalse = true;
+      }
+      const dataState = node.getAttribute("data-state") || "";
+      if (/^(checked|on|active|selected)$/i.test(dataState)) return true;
+      if (/^(unchecked|off|inactive|unselected)$/i.test(dataState)) explicitFalse = true;
+    }
+    if (isTaskDisableLabel(label(control)) || isTaskDisableLabel(visibleTextWithoutIcons(control))) {
+      return true;
+    }
+    if (explicitFalse) return false;
+    return nodes.some((node) =>
+      /(?:^|\s)(?:mat-button-toggle-checked|mdc-tab--active|is-selected|is-active|selected|checked|active)(?:\s|$)/i.test(String(node.className || ""))
+    );
+  };
+  const activateControl = (control, strong = false) => {
+    if (!control) return;
+    try { control.focus?.(); } catch {}
+    if (strong) {
+      try {
+        control.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, isPrimary: true }));
+        control.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        control.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
+      } catch {}
+    }
+    control.click();
+  };
   const modelPicker = () => {
     const selectors = [
       'button[data-test-id="bard-mode-menu-button"]',
@@ -149,37 +192,52 @@
   const targetModelSelected = () => isTargetModelText(currentModelText());
   const autoModelSelected = () => isAutoModelText(currentModelText());
 
-  async function ensureDesktopMode(isExistingChat = false) {
-    let control = await until(taskControl, isExistingChat ? 1200 : 5000);
-    if (!control && !isExistingChat) {
-      if (!editor()) return "page_loading";
-      if (!targetModelSelected()) return "task_mode_unavailable";
+  async function ensureTaskModeActive(isExistingChat) {
+    let control = await until(taskControl, isExistingChat ? 1200 : 6500);
+    if (!control) {
+      modeStatus = `task=missing existing=${isExistingChat ? 1 : 0} model=${currentModelText().slice(0, 40)}`;
+      if (!isExistingChat) {
+        if (!editor()) return "page_loading";
+        return "task_mode_unavailable";
+      }
+      return "";
     }
-    if (control && !taskEnabled(control)) {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        control.click();
+    if (!taskEnabled(control)) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        activateControl(control, attempt > 0);
         if (await until(() => taskEnabled(taskControl()), 3000)) {
-          await sleep(300);
+          await sleep(350);
           break;
         }
         control = taskControl();
         if (!control || taskEnabled(control)) break;
       }
-      if (!taskEnabled(taskControl()) && !isExistingChat) {
-        return "task_mode_unavailable";
+      const latest = taskControl();
+      if (!taskEnabled(latest)) {
+        modeStatus = `task=off_after_click existing=${isExistingChat ? 1 : 0} model=${currentModelText().slice(0, 40)}`;
+        if (!isExistingChat) {
+          return "task_mode_unavailable";
+        }
       }
     }
+    modeStatus = `task=on existing=${isExistingChat ? 1 : 0} model=${currentModelText().slice(0, 40)}`;
+    return "";
+  }
+
+  async function ensureDesktopMode(isExistingChat = false) {
+    const taskErr = await ensureTaskModeActive(isExistingChat);
+    if (taskErr) return taskErr;
 
     const picker = await until(modelPicker, isExistingChat ? 1200 : 3500);
     if (!picker) return "";
 
     if (targetModelSelected()) {
       clearAutoFallback();
-      return "";
+      return isExistingChat ? "" : await ensureTaskModeActive(false);
     }
     if (autoModelSelected() && (autoFallbackActive() || hasQuotaNotice())) {
       markAutoFallback();
-      return "";
+      return isExistingChat ? "" : await ensureTaskModeActive(false);
     }
 
     picker.click();
@@ -189,7 +247,7 @@
       if (autoModelSelected() && hasQuotaNotice()) {
         markAutoFallback();
       }
-      return "";
+      return isExistingChat ? "" : await ensureTaskModeActive(false);
     }
 
     const targetOption = findModelOption(picker, isTargetModelText);
@@ -199,12 +257,12 @@
         await sleep(300);
         if (targetModelSelected()) {
           clearAutoFallback();
-          return "";
+          return isExistingChat ? "" : await ensureTaskModeActive(false);
         }
       }
       if (autoModelSelected() || hasQuotaNotice()) {
         markAutoFallback();
-        return "";
+        return isExistingChat ? "" : await ensureTaskModeActive(false);
       }
       const retryPicker = modelPicker();
       if (retryPicker && !autoModelSelected()) {
@@ -220,7 +278,7 @@
         }
       }
       markAutoFallback();
-      return "";
+      return isExistingChat ? "" : await ensureTaskModeActive(false);
     }
 
     markAutoFallback();
@@ -235,7 +293,7 @@
     } else {
       closeMenu(picker);
     }
-    return "";
+    return isExistingChat ? "" : await ensureTaskModeActive(false);
   }
   const composer = () => editor()?.closest(".input-area-container, input-area-v2, .input-area, input-area, form") || document.querySelector("input-area-v2, .input-area");
 
@@ -434,7 +492,7 @@
       state: {
         url: chatUrl(), status: status(), editor_ready: Boolean(editor()),
         sent, sending, new: newChat, generating: generating(), busy: inFlight,
-        attachment_status: attachmentStatus, ...extra,
+        attachment_status: attachmentStatus, mode_status: modeStatus, ...extra,
       },
     });
   }
@@ -479,7 +537,8 @@
         newChat = command.id;
         sessionStorage.setItem("hakimi:new-chat", newChat);
         clearAutoFallback();
-        location.replace("https://gemini.google.com/app" + (token ? "#hakimi-" + token : ""));
+        const accountPrefix = (/^(\/u\/\d+)\/app(?:\/|$)/.exec(location.pathname)?.[1]) || "";
+        location.replace(location.origin + accountPrefix + "/app" + (token ? "#hakimi-" + token : ""));
         return;
       }
       if (command.kind === "bootstrap" && !command.reconnect && command.code && document.body?.innerText?.includes(command.code)) {
@@ -488,17 +547,22 @@
         return;
       }
       if (desktopTab) {
-        const isExisting = command.kind === "wake" || /\/app\/[a-zA-Z0-9_-]{6,80}/.test(location.pathname);
+        const isExisting = command.kind === "wake" || Boolean(command.reconnect);
+        if (!isExisting && /\/app\/[a-zA-Z0-9_-]{6,80}/.test(location.pathname)) {
+          lastError = "page_loading";
+          retry = Date.now() + 1200;
+          return;
+        }
         lastError = await ensureDesktopMode(isExisting);
         if (lastError) {
           retry = Date.now() + (lastError === "page_loading" ? 1500 : 10000);
           return;
         }
       } else if (command.kind === "bootstrap" || command.kind === "workbench") {
-        const control = await until(taskControl, 6000);
-        if (control && !taskEnabled(control)) {
-          control.click();
-          await sleep(400);
+        lastError = await ensureTaskModeActive(false);
+        if (lastError) {
+          retry = Date.now() + (lastError === "page_loading" ? 1500 : 10000);
+          return;
         }
       }
       const target = await until(editor, 4500);
