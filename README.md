@@ -24,7 +24,7 @@
 
 所有配置、API Key 与聊天记录**保存于本机**。哈基米在等主人领养喵！
 
-**🐾 Windows 10/11 x64 绿色版**：[下载 ZIP](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/download/v1.2.0/Hakimi-Desktop-Pet-v1.2.0-win64.zip) · [v1.2.0 发布页](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/tag/v1.2.0)
+**🐾 Windows 10/11 x64 绿色版**：[下载 ZIP](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/download/v1.3.0/Hakimi-Desktop-Pet-v1.3.0-win64.zip) · [v1.3.0 发布页](https://github.com/885732789abc-max/Hakimi-Desktop-Pet/releases/tag/v1.3.0)
 
 解压完整目录，双击 `HakimiCompanion.exe` 即可启动，无需安装 Python。
 
